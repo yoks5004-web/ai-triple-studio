@@ -68,7 +68,7 @@ const toast = p => p.textContent('#toast');
     await pp.close();
   }
   // ---- AI 열기 ----
-  const expect = { claude:'https://claude.ai/new', chatgpt:'https://chatgpt.com/', gemini:'https://gemini.google.com/app' };
+  const expect = { claude:'https://claude.ai/', chatgpt:'https://chatgpt.com/', gemini:'https://gemini.google.com/' };
   for (const k of Object.keys(expect)) {
     await p.evaluate(() => navigator.clipboard.writeText('x'));
     const [pop] = await Promise.all([ctx.waitForEvent('page'), p.click(`.open-btn[data-open="${k}"]`)]);
@@ -244,7 +244,7 @@ const toast = p => p.textContent('#toast');
   const ctrl = await p2.evaluate(() => !!navigator.serviceWorker.controller);
   const scope = await p2.evaluate(async () => (await navigator.serviceWorker.getRegistration()).scope);
   rec('서비스 워커 등록·제어', ctrl, scope);
-  const cached = await p2.evaluate(async () => { const c = await caches.open('ai-triple-studio-v10'); return (await c.keys()).map(r => new URL(r.url).pathname); });
+  const cached = await p2.evaluate(async () => { const c = await caches.open('ai-triple-studio-v11'); return (await c.keys()).map(r => new URL(r.url).pathname); });
   rec('사전 캐시 파일', ['index.html','css/style.css','js/app.js','manifest.webmanifest','icons/icon-192.png','icons/icon-maskable-512.png','js/channels.js'].every(f => cached.some(c => c.endsWith(f))), cached.length+'개');
   const cdp = await ctx.newCDPSession(p2);
   const inst = await cdp.send('Page.getInstallabilityErrors');
@@ -262,7 +262,7 @@ const toast = p => p.textContent('#toast');
   const missing = await off2.evaluate(async () => { try { const r = await fetch('icons/none.png'); return 'status ' + r.status; } catch (e) { return 'network error'; } }).catch(e => 'eval fail');
   rec('오프라인에서 없는 이미지 요청에 HTML을 주지 않음', missing === 'network error', missing);
   await ctx.setOffline(false);
-  const r404 = await p2.evaluate(async () => { await fetch('nope.html'); const c = await caches.open('ai-triple-studio-v10'); const m = await c.match('nope.html'); return m ? m.status : null; });
+  const r404 = await p2.evaluate(async () => { await fetch('nope.html'); const c = await caches.open('ai-triple-studio-v11'); const m = await c.match('nope.html'); return m ? m.status : null; });
   rec('404 응답은 캐시하지 않음', r404 === null, 'cached status=' + r404);
   await ctx.close();
 

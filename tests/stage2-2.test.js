@@ -74,9 +74,14 @@ const stat = async p => p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDon
     rec('띄어쓰기·문장부호만 다른 제목 → 중복 경고', m1.includes('같은 주제가 이미 있어요') && m1.includes('에어프라이어 감자'), m1.slice(0, 80));
     await p.click('#dupCancel'); await sleep(150);
     rec('중복 경고에서 ‘등록 안 함’ → 등록되지 않음, 입력 내용 유지', (await titles(p, 'cooking-shorts')).length === 1 && (await p.inputValue('#topicInput')).includes('에어프라이어'));
+    // 2.1: 같은 주제는 다시 등록하지 않음 (‘그래도 등록’ 대신 기존 주제 고르기)
     await p.click('#topicAddBtn'); await sleep(150);
-    await p.click('#dupAdd'); await sleep(150);
-    rec('중복 경고 후 ‘그래도 등록’ → 사용자가 고르면 등록', (await titles(p, 'cooking-shorts')).length === 2);
+    rec('같은 주제는 ‘그래도 등록’ 없이 막음 (2.1 중복 등록 방지)', !(await p.$('#dupAdd')) && await p.isVisible('#dupPick'));
+    await p.click('#dupCancel'); await sleep(150);
+    // 예전 버전에서 이미 중복으로 등록된 주제가 있는 상태를 만들어, 지우지 않고 그대로 두는지 확인
+    await p.evaluate(() => { const k = 'ats.topics.v1', d = JSON.parse(localStorage.getItem(k)); const a = d.byCh['cooking-shorts']; a.push(Object.assign({}, a[0], { id: 'tdup1', title: '에어프라이어, 감자!' })); d._rev = (d._rev || 0) + 1; localStorage.setItem(k, JSON.stringify(d)); });
+    await p.reload(); await sleep(300);
+    rec('이미 있던 중복 주제는 지우지 않음', (await titles(p, 'cooking-shorts')).length === 2);
     await addTopic(p, '에어프라이어 감자튀김');
     const m2 = await modalText(p);
     rec('비슷한 제목 → 참고용 경고 (막지 않음)', m2.includes('비슷한 주제가 있어요') && await p.isVisible('#dupAdd'), m2.slice(0, 60));
@@ -104,7 +109,7 @@ const stat = async p => p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDon
     const tl = await topics(p, 'cooking-shorts');
     rec('기존 제작 주제 → 제작 완료 상태로 등록', tl.slice(6).map(t => t.title + ':' + t.status).join() === '떡볶이:done,잔치 국수:done');
     await bulk(p, '바나나 팬케이크');
-    rec('중복만 붙여넣으면 모두 빠진 채로 확인 (사용자가 체크하면 등록 가능)', !(await p.isChecked('#bulk-0')) && await p.isEnabled('#bulk-0'));
+    rec('중복만 붙여넣으면 모두 빠진 채로 확인 (2.1: 같은 주제는 다시 등록할 수 없음)', !(await p.isChecked('#bulk-0')) && !(await p.isEnabled('#bulk-0')));
     await p.click('#bulkAdd'); await sleep(150);
     rec('아무것도 고르지 않으면 등록하지 않고 창 유지', await p.isVisible('#modal') && (await titles(p, 'cooking-shorts')).length === 8);
     await closeModal(p);

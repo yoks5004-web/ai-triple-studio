@@ -183,8 +183,9 @@
           </div>
           <p id="curTitle" class="cur-title"></p>
           <p id="curMemo" class="cur-memo hidden"></p>
+          <button id="curMake" type="button" class="btn primary block cur-make">🎬 대본 제작 시작</button>
           <div class="row wrap cur-actions">
-            <button id="curStart" type="button" class="btn sm">▶ 제작 시작</button>
+            <button id="curStart" type="button" class="btn sm">▶ ‘제작 중’으로 표시</button>
             <button id="curDone" type="button" class="btn sm success">✅ 제작 완료</button>
             <button id="curUndo" type="button" class="btn sm">↩️ 완료 취소</button>
             <button id="curEdit" type="button" class="btn sm">✏️ 수정·메모</button>
@@ -194,7 +195,7 @@
         </div>
         <label id="chTopicLabel" for="chTopic" class="field-label">주제 (선택)</label>
         <input id="chTopic" type="text" class="text-input" maxlength="200" placeholder="예) 기초연금 / 에어프라이어 감자" autocomplete="off">
-        <p class="hint small">작업을 고르면 채널 규칙이 담긴 기본 질문이 ‘질문’ 탭에 채워집니다. 주제를 비워 두면 질문에 [주제] 자리가 남아요.</p>
+        <p id="chTopicHint" class="hint small">작업을 고르면 채널 규칙이 담긴 기본 질문이 ‘질문’ 탭에 채워집니다. 주제를 비워 두면 질문에 [주제] 자리가 남아요.</p>
         <div id="chTasks" class="task-list"></div>
       </section>
       <section id="topicCard" class="card">
@@ -353,7 +354,7 @@
           <h2 id="flowTitle">🧭 제작 안내</h2>
           <p id="flowChooseText" class="hint small"></p>
           <div id="flowChooseBtns" class="flow-modes">
-            <button type="button" class="btn primary" data-flow-mode="simple">⚡ 간편 제작 <small>5단계 · AI 하나로 빠르게</small></button>
+            <button type="button" class="btn primary" data-flow-mode="simple">⚡ 간편 제작 <small>채널에 필요한 단계만 · 비교는 한 번</small></button>
             <button type="button" class="btn" data-flow-mode="precise">🔬 정밀 제작 <small>8단계 · 세 AI 비교·교차 검증</small></button>
           </div>
           <p id="flowFree" class="hint small hidden">🗂️ 자유 진행(기존 방식) 중이에요. 아래 단계 버튼으로 직접 골라 진행하세요. 안내를 받으려면
@@ -377,6 +378,23 @@
           </details>
           <div id="flowStage" class="flow-stage"></div>
           <div id="flowFinalSlot" class="hidden"></div>
+          <div id="flowFinBar" class="flow-finbar hidden">
+            <div class="row wrap">
+              <button id="fbView" type="button" class="btn">👀 최종 대본 보기</button>
+              <button id="fbEdit" type="button" class="btn">✏️ 대본 수정</button>
+              <button id="fbDone" type="button" class="btn success">✅ 대본 제작 완료</button>
+            </div>
+            <p id="fbDoneNote" class="hint small"></p>
+            <div class="row wrap">
+              <button id="fbNext" type="button" class="btn">▶ 다음 주제 제작하기</button>
+              <button id="fbChannel" type="button" class="btn ghost">‹ 채널 화면으로</button>
+            </div>
+            <div class="fin-sticky" role="group" aria-label="최종 대본 가져가기">
+              <button id="fbCopy" type="button" class="btn primary">📋 전체 복사</button>
+              <button id="fbTxt" type="button" class="btn">⬇️ TXT</button>
+              <button id="fbWide" type="button" class="btn">👀 크게 보기</button>
+            </div>
+          </div>
           <div class="flow-nav">
             <button id="flowPrev" type="button" class="btn">‹ 이전 단계</button>
             <button id="flowTop" type="button" class="btn ghost">📁 현재 프로젝트</button>
@@ -406,7 +424,10 @@
         <div id="pjFinalHome">
         <div id="pjFinalBox" class="hidden">
           <section class="fin-sec" aria-labelledby="fnTitle">
-            <h3 id="fnTitle">🅰️ AI에 보낼 최종 대본 제작 질문</h3>
+            <div class="card-head">
+              <h3 id="fnTitle">🅰️ AI에 보낼 최종 대본 제작 질문</h3>
+              <button id="fnAToggle" type="button" class="btn sm ghost fn-a-toggle">펼치기·접기</button>
+            </div>
             <p class="hint small">앱이 대본을 직접 쓰지 않아요. 고른 자료로 <b>요청 질문</b>을 만들면 원하는 AI에 붙여넣고, AI에게 받은 대본을 아래 ‘📜 최종 대본’ 칸에 붙여넣어 저장하세요.</p>
             <p class="field-label">질문에 넣을 자료</p>
             <div id="fnSrc" class="check-list fn-src"></div>
@@ -841,6 +862,14 @@
         <input id="search" type="search" placeholder="🔍 저장된 질문·답변 검색" aria-label="저장함 검색">
       </div>
 
+      <section id="finalsCard" class="card hidden" aria-labelledby="finalsTitle">
+        <div class="card-head">
+          <h2 id="finalsTitle">📜 완성 대본</h2>
+          <span id="finalsCount" class="counter">0개</span>
+        </div>
+        <p class="hint small">프로젝트의 최종 대본이에요. 이전 단계를 거치지 않고 바로 보고 복사할 수 있어요.</p>
+        <ul id="finalsList" class="finals-list"></ul>
+      </section>
       <section id="recoverCard" class="card recover hidden" aria-labelledby="recoverTitle">
         <div class="card-head">
           <h2 id="recoverTitle">🛟 복구함</h2>

@@ -1183,3 +1183,36 @@ textarea:focus, input:focus { scroll-margin-bottom: 30vh; }
   .flow-nav { grid-template-columns: 1fr 1fr 2fr; }
   .flow-nav #flowNext { grid-column: auto; order: 0; }
 }
+
+/* ===== 2.1: 화면 위에서 아래로 제작 ===== */
+.tp-side .tp-edit { grid-row: 1; }
+.tp-side .tp-make { grid-column: 2; grid-row: 2; }
+.cur-make { margin: 8px 0; }
+.ai-work .aw-name { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.flow-qview { margin-top: 6px; }
+.flow-qview > summary, .flow-opt > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.flow-cmp { border: 2px solid var(--primary); border-radius: 12px; padding: 12px; }
+.flow-fixed li { overflow-wrap: anywhere; }
+.flow-progress .pg-extra { opacity: .8; font-size: .9em; }
+.flow-finbar { margin-top: 12px; display: grid; gap: 8px; }
+.flow-finbar .btn { white-space: normal; }
+.fin-sticky {
+  position: sticky; bottom: calc(var(--nav-h) + var(--safe-b) + 8px); z-index: 5;
+  display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 6px; padding: 8px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15);
+}
+.fin-sticky .btn { min-width: 0; padding-left: 6px; padding-right: 6px; white-space: normal; }
+/* 최종 대본이 있으면 🅰️ 요청 질문은 접어 둠 (눌러서 펼침) */
+#pjFinalBox.fin-has-script:not(.fin-open-a) > .fin-sec:first-child > :not(.card-head) { display: none; }
+.fn-a-toggle { display: none; }
+#pjFinalBox.fin-has-script .fn-a-toggle { display: inline-flex; }
+.finals-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.final-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 4px; }
+.final-item .fi-title { overflow-wrap: anywhere; }
+.final-item .fi-meta { font-size: .82rem; opacity: .8; }
+/* 단계 칩: 잘리지 않게 줄바꿈 · 지금 단계만 이름을 다 보여 줌 */
+.flow-stages { flex-wrap: wrap; overflow: visible; }
+.flow-chip { max-width: 100%; }
+.flow-chip:not(.active) .fc-title { display: none; }
+.flow-chip.active .fc-title { white-space: normal; overflow: visible; text-overflow: clip; }
+@media (min-width: 700px) { .flow-chip:not(.active) .fc-title { display: inline; } .flow-chip .fc-title { white-space: normal; } }
