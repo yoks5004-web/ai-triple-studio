@@ -9,6 +9,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="format-detection" content="telephone=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>AI 트리플 스튜디오</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -37,7 +39,7 @@
         </div>
         <textarea id="question" rows="6" placeholder="여기에 질문을 입력하세요.&#10;예) 다음 글을 3줄로 요약해 줘: ..." aria-label="질문 입력란"></textarea>
 
-        <div class="chips" id="templates" aria-label="질문 템플릿">
+        <div class="chips" id="templates" role="group" aria-label="질문 템플릿">
           <button type="button" class="chip" data-tpl="다음 내용을 핵심만 3줄로 요약해 줘:&#10;">요약</button>
           <button type="button" class="chip" data-tpl="다음 문장을 자연스러운 영어로 번역해 줘:&#10;">영어 번역</button>
           <button type="button" class="chip" data-tpl="다음 글의 맞춤법과 문장을 다듬어 줘:&#10;">글 다듬기</button>
@@ -149,7 +151,7 @@
         <div class="row wrap">
           <button id="exportJson" type="button" class="btn">⬇️ 백업 파일 받기</button>
           <button id="importBtn" type="button" class="btn">⬆️ 백업 불러오기</button>
-          <input id="importFile" type="file" accept="application/json,.json" hidden>
+          <input id="importFile" type="file" hidden>
           <button id="deleteAll" type="button" class="btn danger">전체 삭제</button>
         </div>
       </div>
@@ -180,8 +182,8 @@
         </div>
       </div>
       <textarea rows="7"></textarea>
-      <div class="row">
-        <button type="button" class="btn sm act-paste">📥 붙여넣기</button>
+      <div class="row actions">
+        <button type="button" class="btn sm act-paste">붙여넣기</button>
         <button type="button" class="btn sm act-copy">복사</button>
         <button type="button" class="btn sm act-open">열기 ↗</button>
         <button type="button" class="btn sm ghost act-clear">지우기</button>

@@ -13,19 +13,56 @@
   };
   var AI_KEYS = ['claude', 'chatgpt', 'gemini'];
   var PREFILL_MAX = 1500; // 주소창에 넣기엔 너무 긴 질문은 복사만
+  var MAX_IMPORT_BYTES = 10 * 1024 * 1024; // 백업 파일 최대 크기
 
   var KEY_DRAFT = 'ats.draft.v1';
   var KEY_SAVED = 'ats.saved.v1';
   var KEY_PREFS = 'ats.prefs.v1';
 
   // ---------- 상태 ----------
-  var state = loadJSON(KEY_DRAFT, null) || newDraft();
-  var prefs = Object.assign({ theme: 'auto', prefill: false, enabled: { claude: true, chatgpt: true, gemini: true }, view: 'stack', single: 'claude' }, loadJSON(KEY_PREFS, {}));
+  var state = normalizeDraft(loadJSON(KEY_DRAFT, null));
+  var prefs = normalizePrefs(loadJSON(KEY_PREFS, null));
   var saved = loadJSON(KEY_SAVED, []);
   if (!Array.isArray(saved)) saved = [];
+  saved = saved.filter(function (s) { return s && typeof s === 'object' && s.id; });
 
   function newDraft() {
     return { id: null, question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '' };
+  }
+
+  function str(v) { return typeof v === 'string' ? v : ''; }
+
+  function normalizeDraft(d) {
+    var n = newDraft();
+    if (!d || typeof d !== 'object') return n;
+    n.id = d.id ? String(d.id) : null;
+    n.question = str(d.question);
+    n.memo = str(d.memo);
+    AI_KEYS.forEach(function (k) { n.answers[k] = str(d.answers && d.answers[k]); });
+    n.best = AIS[d.best] ? d.best : null;
+    return n;
+  }
+
+  function normalizePrefs(p) {
+    var n = { theme: 'auto', prefill: false, enabled: { claude: true, chatgpt: true, gemini: true }, view: 'stack', single: 'claude' };
+    if (!p || typeof p !== 'object') return n;
+    if (['auto', 'light', 'dark'].indexOf(p.theme) >= 0) n.theme = p.theme;
+    n.prefill = p.prefill === true;
+    if (p.enabled && typeof p.enabled === 'object') {
+      AI_KEYS.forEach(function (k) { n.enabled[k] = p.enabled[k] !== false; });
+      if (!AI_KEYS.some(function (k) { return n.enabled[k]; })) n.enabled = { claude: true, chatgpt: true, gemini: true };
+    }
+    if (p.view === 'single') n.view = 'single';
+    if (AIS[p.single]) n.single = p.single;
+    return n;
+  }
+
+  function isEnabled(k) { return prefs.enabled[k] !== false; }
+  function enabledKeys() { return AI_KEYS.filter(isEnabled); }
+
+  function toTime(v) {
+    var n = Number(v);
+    return isFinite(n) && n > 0 ? n : 0;
   }
 
   // ---------- 유틸 ----------
@@ -38,12 +75,16 @@
       return v ? JSON.parse(v) : fallback;
     } catch (e) { return fallback; }
   }
+  var lastWarn = 0;
   function saveJSON(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
       return true;
     } catch (e) {
-      toast('⚠️ 저장 공간이 부족하거나 저장이 차단되었습니다.');
+      if (Date.now() - lastWarn > 5000) {
+        lastWarn = Date.now();
+        toast('⚠️ 저장 공간이 부족하거나 저장이 차단되었습니다. 백업 후 오래된 기록을 지워 주세요.');
+      }
       return false;
     }
   }
@@ -82,9 +123,12 @@
     return Promise.resolve(legacyCopy(text));
   }
   function legacyCopy(text) {
+    var active = document.activeElement;
     var ta = document.createElement('textarea');
     ta.value = text;
     ta.setAttribute('readonly', '');
+    ta.setAttribute('aria-hidden', 'true');
+    ta.setAttribute('tabindex', '-1');
     ta.style.position = 'fixed';
     ta.style.top = '-1000px';
     ta.style.opacity = '0';
@@ -94,6 +138,9 @@
     var ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
     document.body.removeChild(ta);
+    if (active && active !== document.body && typeof active.focus === 'function') {
+      try { active.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
+    }
     return ok;
   }
   function readClipboard() {
@@ -116,10 +163,15 @@
   }
 
   // ---------- 테마 ----------
+  var THEME_COLORS = { light: '#4f46e5', dark: '#111827' };
   function applyTheme() {
     var root = document.documentElement;
     if (prefs.theme === 'auto') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', prefs.theme);
+    $$('meta[name="theme-color"]').forEach(function (m) {
+      if (!m.dataset.auto) m.dataset.auto = m.getAttribute('content');
+      m.setAttribute('content', prefs.theme === 'auto' ? m.dataset.auto : THEME_COLORS[prefs.theme]);
+    });
   }
   $('#themeBtn').addEventListener('click', function () {
     var order = ['auto', 'light', 'dark'];
@@ -192,7 +244,7 @@
 
   function applyEnabled() {
     AI_KEYS.forEach(function (k) {
-      var on = prefs.enabled[k] !== false;
+      var on = isEnabled(k);
       $$('[data-open="' + k + '"].open-btn').forEach(function (b) { b.classList.toggle('hidden', !on); });
       var card = $('.answer-card[data-ai="' + k + '"]');
       if (card) card.classList.toggle('off', !on);
@@ -200,7 +252,7 @@
       if (st) st.classList.toggle('hidden', !on);
     });
     if (prefs.enabled[prefs.single] === false) {
-      prefs.single = AI_KEYS.filter(function (k) { return prefs.enabled[k] !== false; })[0];
+      prefs.single = AI_KEYS.filter(function (k) { return isEnabled(k); })[0];
     }
     applyView();
     updateBadge();
@@ -217,18 +269,31 @@
     if (prefs.prefill && ai.prefill && q && q.length <= PREFILL_MAX) {
       url = ai.prefill + encodeURIComponent(q);
     }
-    // 팝업 차단을 피하려고 클릭 이벤트 안에서 바로 창을 연다
-    // ('noopener' 옵션을 주면 반환값이 항상 null 이라 직접 opener 를 끊는다)
+
+    // ① 창을 열기 "전에" 복사: 새 창이 열리면 이 화면이 포커스를 잃어
+    //    클립보드 쓰기가 거부될 수 있으므로, 즉시 끝나는 방식(execCommand)을 먼저 쓴다.
+    var copied = false;
+    if (q) {
+      copied = legacyCopy(q);
+      if (!copied && navigator.clipboard && window.isSecureContext) {
+        // 대체: 비동기 API 호출을 창 열기 전에 시작
+        navigator.clipboard.writeText(q).catch(function () {});
+        copied = true;
+      }
+    }
+
+    // ② 임시 저장을 즉시 기록 (AI 앱으로 넘어가도 내용 유지)
+    clearTimeout(draftTimer);
+    saveJSON(KEY_DRAFT, state);
+
+    toast(q ? (copied ? '📋 질문 복사 완료 → ' + ai.name + '에 붙여넣기 하세요' : '복사에 실패했습니다. 질문을 직접 복사하세요.')
+            : ai.name + '을(를) 엽니다. 질문을 먼저 쓰면 자동 복사됩니다.');
+
+    // ③ 클릭 이벤트 안에서 바로 창을 연다 (팝업 차단 방지)
+    //    ('noopener' 옵션을 주면 반환값이 항상 null 이라 직접 opener 를 끊는다)
     var win = window.open(url, '_blank');
     if (win) { try { win.opener = null; } catch (e) { /* 무시 */ } }
-    if (q) {
-      copyText(q).then(function (ok) {
-        toast(ok ? '📋 질문 복사 완료 → ' + ai.name + '에 붙여넣기 하세요' : ai.name + '을(를) 열었습니다.');
-      });
-    } else {
-      toast(ai.name + '을(를) 열었습니다. 질문을 먼저 쓰면 자동 복사됩니다.');
-    }
-    if (!win) location.href = url; // 새 창이 막혔다면 현재 창에서 이동
+    else location.href = url; // 새 창이 막혔다면 현재 창에서 이동 (내용은 이미 저장됨)
   }
   $$('[data-open]').forEach(function (b) {
     b.addEventListener('click', function () { openAI(b.dataset.open); });
@@ -287,7 +352,7 @@
   }
 
   function updateBadge() {
-    var n = AI_KEYS.filter(function (k) { return prefs.enabled[k] !== false && (state.answers[k] || '').trim(); }).length;
+    var n = AI_KEYS.filter(function (k) { return isEnabled(k) && (state.answers[k] || '').trim(); }).length;
     var b = $('#ansBadge');
     b.textContent = n;
     b.classList.toggle('hidden', n === 0);
@@ -324,7 +389,7 @@
       var dx = e.changedTouches[0].clientX - sx;
       var dy = e.changedTouches[0].clientY - sy;
       if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-      var list = AI_KEYS.filter(function (k) { return prefs.enabled[k] !== false; });
+      var list = AI_KEYS.filter(function (k) { return isEnabled(k); });
       var i = list.indexOf(prefs.single);
       i = (i + (dx < 0 ? 1 : -1) + list.length) % list.length;
       prefs.single = list[i];
@@ -342,6 +407,19 @@
   });
 
   // ---------- 결과 만들기 / 복사 / 저장 ----------
+  // 현재 화면 상태 → 켜진 AI의 답변만 담은 결과 객체
+  function currentResult() {
+    var answers = { claude: '', chatgpt: '', gemini: '' };
+    enabledKeys().forEach(function (k) { answers[k] = state.answers[k] || ''; });
+    return {
+      id: state.id,
+      question: state.question,
+      answers: answers,
+      best: state.best && isEnabled(state.best) ? state.best : null,
+      memo: state.memo
+    };
+  }
+
   function buildResultText(item) {
     var lines = [];
     lines.push('■ AI 답변 비교 결과');
@@ -353,7 +431,7 @@
       var a = (item.answers[k] || '').trim();
       if (!a) return;
       lines.push('');
-      lines.push('【' + AIS[k].name + ' 답변】' + (item.best === k ? ' ⭐최고' : ''));
+      lines.push('【' + AIS[k].name + ' 답변】' + (item.best === k && (item.answers[k] || '').trim() ? ' ⭐최고' : ''));
       lines.push(a);
     });
     if ((item.memo || '').trim()) {
@@ -369,15 +447,17 @@
   }
 
   $('#copyResult').addEventListener('click', function () {
-    if (!hasContent(state)) { toast('복사할 내용이 없습니다.'); return; }
-    copyText(buildResultText(Object.assign({ createdAt: Date.now() }, state))).then(function (ok) {
+    var r = currentResult();
+    if (!hasContent(r)) { toast('복사할 내용이 없습니다.'); return; }
+    copyText(buildResultText(Object.assign({ createdAt: Date.now() }, r))).then(function (ok) {
       toast(ok ? '✅ 비교 결과 전체를 복사했습니다.' : '복사에 실패했습니다.');
     });
   });
 
   $('#shareResult').addEventListener('click', function () {
-    if (!hasContent(state)) { toast('공유할 내용이 없습니다.'); return; }
-    var text = buildResultText(Object.assign({ createdAt: Date.now() }, state));
+    var r = currentResult();
+    if (!hasContent(r)) { toast('공유할 내용이 없습니다.'); return; }
+    var text = buildResultText(Object.assign({ createdAt: Date.now() }, r));
     if (navigator.share) {
       navigator.share({ title: 'AI 답변 비교 결과', text: text }).catch(function () {});
     } else {
@@ -386,16 +466,18 @@
   });
 
   $('#saveResult').addEventListener('click', function () {
-    if (!hasContent(state)) { toast('저장할 내용이 없습니다.'); return; }
+    var r = currentResult();
+    if (!hasContent(r)) { toast('저장할 내용이 없습니다.'); return; }
     var now = Date.now();
     var item = {
-      id: state.id || ('s' + now.toString(36) + Math.random().toString(36).slice(2, 6)),
+      id: r.id || ('s' + now.toString(36) + Math.random().toString(36).slice(2, 6)),
       createdAt: now,
-      question: state.question,
-      answers: Object.assign({}, state.answers),
-      best: state.best,
-      memo: state.memo
+      question: r.question,
+      answers: r.answers,
+      best: r.best,
+      memo: r.memo
     };
+    var before = saved.slice();
     var idx = saved.findIndex(function (s) { return s.id === item.id; });
     if (idx >= 0) {
       item.createdAt = saved[idx].createdAt;
@@ -407,6 +489,8 @@
       state.id = item.id;
       saveDraft();
       toast(idx >= 0 ? '💾 기존 기록을 업데이트했습니다.' : '💾 저장함에 저장했습니다.');
+    } else {
+      saved = before; // 저장 실패 → 원래 목록으로 복구
     }
   });
 
@@ -459,7 +543,8 @@
       var meta = document.createElement('div');
       meta.className = 'meta';
       var date = document.createElement('span');
-      date.textContent = formatDate(s.updatedAt || s.createdAt) + (s.updatedAt ? ' (수정)' : '');
+      var t = toTime(s.updatedAt) || toTime(s.createdAt);
+      date.textContent = (t ? formatDate(t) : '날짜 없음') + (toTime(s.updatedAt) ? ' (수정)' : '');
       var best = document.createElement('span');
       best.textContent = s.best && AIS[s.best] ? '⭐ ' + AIS[s.best].name : '';
       meta.appendChild(date); meta.appendChild(best);
@@ -502,13 +587,8 @@
 
   function loadItem(s) {
     if (hasContent(state) && state.id !== s.id && !confirm('현재 작성 중인 내용을 이 기록으로 바꿀까요?')) return;
-    state = {
-      id: s.id,
-      question: s.question || '',
-      answers: Object.assign({ claude: '', chatgpt: '', gemini: '' }, s.answers || {}),
-      best: s.best || null,
-      memo: s.memo || ''
-    };
+    state = normalizeDraft(s);
+    state.id = s.id;
     fillForm();
     saveJSON(KEY_DRAFT, state);
     showTab('compare');
@@ -517,8 +597,9 @@
 
   function deleteItem(id) {
     if (!confirm('이 기록을 삭제할까요?')) return;
+    var before = saved;
     saved = saved.filter(function (s) { return s.id !== id; });
-    saveJSON(KEY_SAVED, saved);
+    if (!saveJSON(KEY_SAVED, saved)) { saved = before; return; }
     if (state.id === id) { state.id = null; saveDraft(); }
     renderSaved();
     toast('삭제했습니다.');
@@ -527,8 +608,9 @@
   $('#deleteAll').addEventListener('click', function () {
     if (!saved.length) { toast('삭제할 기록이 없습니다.'); return; }
     if (!confirm('저장된 기록 ' + saved.length + '개를 모두 삭제할까요?\n이 작업은 되돌릴 수 없습니다.')) return;
+    var before = saved;
     saved = [];
-    saveJSON(KEY_SAVED, saved);
+    if (!saveJSON(KEY_SAVED, saved)) { saved = before; return; }
     state.id = null;
     saveDraft();
     renderSaved();
@@ -555,37 +637,41 @@
   $('#importFile').addEventListener('change', function (e) {
     var file = e.target.files && e.target.files[0];
     if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      toast('파일이 너무 큽니다. (최대 10MB)');
+      e.target.value = '';
+      return;
+    }
     var reader = new FileReader();
     reader.onload = function () {
       try {
         var data = JSON.parse(reader.result);
         var items = Array.isArray(data) ? data : data.items;
         if (!Array.isArray(items)) throw new Error('형식 오류');
+        var before = saved.slice();
         var ids = {};
         saved.forEach(function (s) { ids[s.id] = true; });
         var added = 0;
         items.forEach(function (s) {
-          if (!s || typeof s !== 'object' || !s.id || ids[s.id]) return;
-          saved.push({
+          if (!s || typeof s !== 'object' || !s.id || ids[String(s.id)]) return;
+          var d = normalizeDraft(s);
+          var item = {
             id: String(s.id),
-            createdAt: Number(s.createdAt) || Date.now(),
-            updatedAt: s.updatedAt ? Number(s.updatedAt) : undefined,
-            question: String(s.question || ''),
-            answers: {
-              claude: String((s.answers && s.answers.claude) || ''),
-              chatgpt: String((s.answers && s.answers.chatgpt) || ''),
-              gemini: String((s.answers && s.answers.gemini) || '')
-            },
-            best: AIS[s.best] ? s.best : null,
-            memo: String(s.memo || '')
-          });
-          ids[s.id] = true;
+            createdAt: toTime(s.createdAt) || Date.now(),
+            question: d.question,
+            answers: d.answers,
+            best: d.best,
+            memo: d.memo
+          };
+          if (toTime(s.updatedAt)) item.updatedAt = toTime(s.updatedAt);
+          saved.push(item);
+          ids[item.id] = true;
           added++;
         });
         saved.sort(function (a, b) { return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt); });
-        saveJSON(KEY_SAVED, saved);
+        if (!saveJSON(KEY_SAVED, saved)) { saved = before; renderSaved(); e.target.value = ''; return; }
         renderSaved();
-        toast('⬆️ ' + added + '개 기록을 불러왔습니다.');
+        toast(added ? '⬆️ ' + added + '개 기록을 불러왔습니다.' : '새로 불러올 기록이 없습니다. (이미 모두 있음)');
       } catch (err) {
         toast('백업 파일을 읽을 수 없습니다.');
       }

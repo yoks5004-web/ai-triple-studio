@@ -3,10 +3,10 @@
   "short_name": "AI 스튜디오",
   "description": "Claude, ChatGPT, Gemini를 한 화면에서 열고 답변을 비교하는 무료 웹앱",
   "lang": "ko",
+  "id": "./",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#f3f4f8",
   "theme_color": "#4f46e5",
   "icons": [
