@@ -1217,7 +1217,7 @@ textarea:focus, input:focus { scroll-margin-bottom: 30vh; }
 .flow-chip.active .fc-title { white-space: normal; overflow: visible; text-overflow: clip; }
 @media (min-width: 700px) { .flow-chip:not(.active) .fc-title { display: inline; } .flow-chip .fc-title { white-space: normal; } }
 
-/* 2.1 영상 포맷 확인·변경 */
+/* 2.1 영상 포멧 확인·변경 */
 .fmt-box { border: 1px solid var(--line, #d0d5dd); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
 .fmt-now { margin: 2px 0 4px; overflow-wrap: anywhere; }
 .fmt-edit > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
