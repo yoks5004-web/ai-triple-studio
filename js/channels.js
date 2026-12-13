@@ -572,10 +572,19 @@
     var f = finalFormatDefault(ch);
     return f ? f.items.join('\n') : '';
   }
+  function byId(id) { for (var i = 0; i < DEFAULTS.length; i++) if (DEFAULTS[i].id === id) return DEFAULTS[i]; return null; }
   function finalItems(ch) {
     if (rawLines(ch.finalFormat).length) return { items: rawLines(ch.finalFormat).map(function (l) { return l.trim(); }), notes: [], source: 'channel' };
     var f = finalFormatDefault(ch);
-    if (f) return { items: f.items.slice(), notes: f.notes.slice(), source: 'default' };
+    if (f) {
+      var its = f.items.slice();
+      // 이번 영상 포멧의 길이가 다르면 '…분량' 항목만 그 길이로 바꿈 (나머지 구성은 그대로)
+      //  (채널 설정에서 길이를 바꾼 경우도 같음. 기본 길이 그대로면 예전과 똑같은 구성)
+      var dch = byId(ch.builtin) || byId(ch.id);
+      var len = s(ch._fmtLen) || (dch && s(ch.length) && s(ch.length) !== s(dch.length) ? s(ch.length) : '');
+      if (len) its = its.map(function (x) { return /(분량|낭독 목표)$/.test(x) ? len.replace(/\s*\(.*\)$/, '') + (/(분량|목표)$/.test(len.replace(/\s*\(.*\)$/, '')) ? '' : ' 분량') : x; });
+      return { items: its, notes: f.notes.slice(), source: 'default' };
+    }
     // 새 채널: 채널 설정으로 구성
     var items = ['유튜브 제목'];
     if (s(ch.length)) items.push(s(ch.length).replace(/\s*\(.*\)$/, '') + ' 분량');
@@ -586,7 +595,41 @@
     return { items: items, notes: [], source: 'auto' };
   }
 
-  // o: { topic, rules: bool, items: [{ label, text }], extra }
+  // ---------- 영상 포멧 (2.1) ----------
+  //  채널 기본 포멧 = 채널 설정의 영상 유형·길이·구성·촬영·마지막 줄·최종 대본 구성
+  //  이번 영상만 다른 포멧을 쓰면 그 값으로 바꾼 채널 사본을 만들어 질문에 씀 (채널 설정은 그대로)
+  var FMT_FIELDS = ['format', 'formatOther', 'length', 'structure', 'shooting', 'lastLine', 'finalFormat'];
+  function channelFormat(ch) {
+    var f = { id: 'ch', name: '채널 기본 포멧', note: '' };
+    FMT_FIELDS.forEach(function (k) { f[k] = ch ? s(ch[k]) : ''; });
+    return f;
+  }
+  function applyFormat(ch, f) {
+    if (!ch || !f) return ch;
+    var n = JSON.parse(JSON.stringify(ch));
+    FMT_FIELDS.forEach(function (k) { n[k] = s(f[k]); });
+    if (!FORMATS[n.format]) n.format = ch.format;
+    // 구성 항목을 따로 적지 않았고 길이가 다르면 기본 구성의 분량만 바꿈
+    if (!rawLines(f.finalFormat).length) { n.finalFormat = s(ch.finalFormat); if (s(f.length) && s(f.length) !== s(ch.length)) n._fmtLen = s(f.length); }
+    return n;
+  }
+  function formatSummary(f, ch) {
+    if (!f) return '';
+    var c = applyFormat(ch || {}, f) || f;
+    var parts = [formatLabel(c), s(c.length).replace(/\s*\(.*\)$/, '')].filter(Boolean);
+    if (s(c.lastLine)) parts.push('마지막 줄: ' + s(c.lastLine));
+    if (s(c.shooting)) parts.push('촬영: ' + rawLines(c.shooting).map(function (l) { return l.trim(); }).join(' / '));
+    return parts.join(' · ');
+  }
+  // 포멧이 바뀌어 내용(사실관계)까지 달라질 수 있는지: 영상 유형이나 길이가 바뀌면 그렇다고 봄
+  function formatChange(ch, f) {
+    if (!ch || !f) return { changed: false, content: false };
+    var base = channelFormat(ch), diff = FMT_FIELDS.filter(function (k) { return s(base[k]) !== s(f[k]) && !(k === 'finalFormat' && !s(f[k])); });
+    var content = s(base.format) !== s(f.format) || (!!s(f.length) && s(base.length) !== s(f.length));
+    return { changed: diff.length > 0 || !!s(f.note), content: content, fields: diff };
+  }
+
+  // o: { topic, rules: bool, items: [{ label, text }], extra, format: { name, note } (이번 영상에만 쓰는 포멧) }
   function buildFinalPrompt(ch, o) {
     o = o || {};
     if (!ch) return '';
@@ -599,6 +642,15 @@
     var head = ['너는 "' + name + '" 채널의 ' + word + ' 작가야. 아래 자료를 바탕으로 최종 대본을 완성해 줘.'];
     if (topic) head.push(topicLabel(ch) + ': ' + topic);
     blocks.push(head);
+    if (o.format && s(o.format.name)) {
+      var fb = ['[이번 영상 포멧]', '- 포멧 이름: ' + s(o.format.name)];
+      var fsum = [formatLabel(ch), s(ch.length).replace(/\s*\(.*\)$/, '')].filter(Boolean).join(' · ');
+      if (fsum) fb.push('- 영상 유형·길이: ' + fsum);
+      fb = fb.concat(labeled('포멧 추가 규칙', o.format.note));
+      fb.push('- 이번 영상은 채널의 평소 포멧 대신 이 포멧에 맞춰 써 줘. 아래 채널 제작 규칙의 고정 문구·표기는 이 포멧에 적힌 그대로 지켜 줘.');
+      fb.push('- 포멧(길이)을 맞추려고 참고 자료에 없는 사실·수치를 새로 지어내지 마. 내용을 더 넣어야 하면 그 부분을 [확인 필요]로 표시해 줘.');
+      blocks.push(fb);
+    }
     if (o.rules !== false) {
       var rb = rulesBlock(ch)
         .concat(labeled('내레이션 말투', ch.tone))
@@ -1022,6 +1074,11 @@
     SYNTH_MODES: SYNTH_MODES.map(function (m) { return { id: m.id, title: m.title }; }),
     synthTitle: synthTitle,
     buildFinalPrompt: buildFinalPrompt,
+    channelFormat: channelFormat,
+    applyFormat: applyFormat,
+    formatSummary: formatSummary,
+    formatChange: formatChange,
+    FMT_FIELDS: FMT_FIELDS.slice(),
     finalItems: finalItems,
     finalFormatText: finalFormatText,
     parseScript: parseScript,

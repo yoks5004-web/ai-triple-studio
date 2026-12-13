@@ -259,14 +259,14 @@ const vis = (p, sel) => p.isVisible(sel);
     await fc.close();
   }
 
-  // ---- 오프라인 (서비스 워커 v11) ----
+  // ---- 오프라인 (서비스 워커 v12) ----
   {
     const c = await newCtx(b);
     const pg = await open(c);
     await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForTimeout(400);
     const keys = await pg.evaluate(async () => (await caches.keys()));
-    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v11')).keys()).map(r => new URL(r.url).pathname));
-    rec('캐시 v11 + channels.js 포함', keys.includes('ai-triple-studio-v11') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
+    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v12')).keys()).map(r => new URL(r.url).pathname));
+    rec('캐시 v12 + channels.js 포함', keys.includes('ai-triple-studio-v12') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
     await c.setOffline(true);
     await pg.goto(BASE + '#channel/salary-lab'); await pg.waitForTimeout(300);
     rec('오프라인에서 채널 화면 열기', (await activeTab(pg)) === 'tab-channel');
