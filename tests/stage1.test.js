@@ -61,7 +61,7 @@ const vis = (p, sel) => p.isVisible(sel);
   rec('빠른 질문 → 질문 탭 + 입력칸 포커스', (await activeTab(p)) === 'tab-ask' && (await p.evaluate(() => document.activeElement.id)) === 'question');
   await p.fill('#question', '빠른 질문 테스트');
   await p.click('#nav-home');
-  for (const [k, url] of [['claude', 'https://claude.ai/new'], ['chatgpt', 'https://chatgpt.com/'], ['gemini', 'https://gemini.google.com/app']]) {
+  for (const [k, url] of [['claude', 'https://claude.ai/'], ['chatgpt', 'https://chatgpt.com/'], ['gemini', 'https://gemini.google.com/']]) {
     await p.evaluate(() => navigator.clipboard.writeText('x'));
     const [pop] = await Promise.all([ctx.waitForEvent('page'), p.click(`.qb[data-open="${k}"]`)]);
     rec(`홈 ${k} 버튼 → 주소·질문 복사`, pop.url() === url && (await clip(p)) === '빠른 질문 테스트', pop.url());
@@ -259,14 +259,14 @@ const vis = (p, sel) => p.isVisible(sel);
     await fc.close();
   }
 
-  // ---- 오프라인 (서비스 워커 v10) ----
+  // ---- 오프라인 (서비스 워커 v11) ----
   {
     const c = await newCtx(b);
     const pg = await open(c);
     await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForTimeout(400);
     const keys = await pg.evaluate(async () => (await caches.keys()));
-    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v10')).keys()).map(r => new URL(r.url).pathname));
-    rec('캐시 v10 + channels.js 포함', keys.includes('ai-triple-studio-v10') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
+    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v11')).keys()).map(r => new URL(r.url).pathname));
+    rec('캐시 v11 + channels.js 포함', keys.includes('ai-triple-studio-v11') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
     await c.setOffline(true);
     await pg.goto(BASE + '#channel/salary-lab'); await pg.waitForTimeout(300);
     rec('오프라인에서 채널 화면 열기', (await activeTab(pg)) === 'tab-channel');

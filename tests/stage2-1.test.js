@@ -95,7 +95,8 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
     const keysBefore = await p.evaluate(() => Object.keys(localStorage).sort().join(','));
     await p.reload(); await sleep(250);
     rec('다시 열어도 기본 채널을 또 등록하지 않음', (await chs(p)).length === 6 && (await stored(p, KEY_CH))._rev === st._rev);
-    rec('기존 저장소 키를 지우거나 바꾸지 않음', (await p.evaluate(() => Object.keys(localStorage).sort().join(','))) === keysBefore && keysBefore.includes(KEY_SAVED) && keysBefore.includes(KEY_DRAFT), keysBefore);
+    // 2.1: 화면 위치만 기억하는 새 키(ats.ui.v1)는 다시 열 때 생길 수 있음 → 기존 키는 그대로인지 비교
+    rec('기존 저장소 키를 지우거나 바꾸지 않음', (await p.evaluate(() => Object.keys(localStorage).filter(k => k !== 'ats.ui.v1').sort().join(','))) === keysBefore.split(',').filter(k => k !== 'ats.ui.v1').join(',') && keysBefore.includes(KEY_SAVED) && keysBefore.includes(KEY_DRAFT), keysBefore);
     rec('콘솔 오류 없음(1)', p.errs.length === 0, p.errs.join(' / '));
     await ctx.close();
   }

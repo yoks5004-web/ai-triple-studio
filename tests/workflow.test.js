@@ -41,7 +41,8 @@ const curPid = p => p.evaluate(() => (location.hash.match(/#project\/(\w+)/) || 
 async function modalText(p) { return (await p.isVisible('#modal')) ? (await p.textContent('#modalTitle')) + ' ' + (await p.textContent('#modalBody')) : ''; }
 async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#modal'); i++) { await p.click('#modalActions button >> nth=-1'); await sleep(150); } }
 async function setVal(p, sel, v) { await p.$eval(sel, (e, val) => { e.value = val; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v); await sleep(120); }
-async function answer(p, k, text) { await setVal(p, '#flA-' + k, text); await p.click(`#flCard-${k} button:has-text("답변 저장")`); await sleep(200); }
+// 2.1: 답변은 붙여넣으면 자동 저장 (‘답변 저장’ 버튼 없음)
+async function answer(p, k, text) { await setVal(p, '#flA-' + k, text); await sleep(700); }
 async function next(p) { await p.click('#flowNext'); await sleep(400); }
 const now = p => p.textContent('#flowNow');
 const today = () => { const d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
@@ -105,12 +106,12 @@ async function seedOld(p) {
     const beforeSteps = JSON.stringify((await proj(p, 'jold1')).steps);
     await p.click('#flowChooseBtns [data-flow-mode="precise"]'); await sleep(400);
     const pj = await proj(p, 'jold1');
-    const diff = Object.keys(pj.steps).map(k => k + ':' + Object.keys(pj.steps[k]).filter(f => !(f === 'ansAt' && Object.values(pj.steps[k][f]).every(v => !v)) && JSON.stringify(pj.steps[k][f]) !== JSON.stringify(JSON.parse(beforeSteps)[k][f])).join('/')).filter(x => !x.endsWith(':'));
+    const diff = Object.keys(pj.steps).map(k => k + ':' + Object.keys(pj.steps[k]).filter(f => !(f === 'ansAt' && Object.values(pj.steps[k][f]).every(v => !v)) && !(['qSig', 'cmpId', 'ckId'].includes(f) && !pj.steps[k][f]) /* 2.1에서 더한 빈 칸 */ && JSON.stringify(pj.steps[k][f]) !== JSON.stringify(JSON.parse(beforeSteps)[k][f])).join('/')).filter(x => !x.endsWith(':'));
     rec('기존 프로젝트 → 정밀 제작으로 이어서 진행 (단계 내용 그대로)', pj.mode === 'precise' && diff.length === 0 && await p.isVisible('#flowBody') && !(await p.isVisible('#pjSteps')), diff.join(',') + ' ' + pj.mode);
     rec('지금 단계 표시: 기존 작업 위치(대본)에서 시작', (await now(p)).includes('④') && (await now(p)).includes('세 AI 대본 제작'), await now(p));
     rec('저장된 세 AI 대본 답변이 작업 칸에 그대로', (await p.inputValue('#flA-claude')) === '대본 A' && (await p.inputValue('#flA-chatgpt')) === '대본 B' && (await p.inputValue('#flA-gemini')) === '대본 C');
     const prog = await p.$$eval('#flowProgress li', es => es.map(e => e.textContent));
-    rec('진행 상황: 기존 종합·검증·최종 대본 반영', prog.some(t => t.includes('대본 종합 완료')) && prog.some(t => t.includes('검증 결과 저장 완료')) && prog.some(t => t.includes('최종 대본 저장 완료')) && prog.some(t => t.includes('⬜ TXT')), prog.join('|'));
+    rec('진행 상황: 기존 종합·검증·최종 대본 반영', prog.some(t => t.includes('대본 비교 및 종합 완료')) && prog.some(t => t.includes('교차 사실 검증 완료')) && prog.some(t => t.includes('최종 대본 저장 및 다운로드 완료')) && prog.some(t => t.includes('⬜ TXT')), prog.join('|'));
     await p.click('#flowClassicBtn'); await sleep(200);
     rec('기존 단계 화면도 계속 열 수 있음', await p.isVisible('#pjSteps'));
     await p.click('#flowClassicBtn'); await sleep(200);
@@ -125,7 +126,8 @@ async function seedOld(p) {
       o.origin = C.recommendedMode({ name: '뜻밖에유래', format: 'shorts', verify: false });
       return o;
     });
-    rec('추천 기본값: 정책·경제·역사 정밀 / 생활꿀팁·요리 간편 / 오디오 드라마 기존 방식', rm['senior-policy'] === 'precise' && rm['salary-lab'] === 'precise' && rm['history-shorts'] === 'precise' && rm['senior-tips'] === 'simple' && rm['cooking-shorts'] === 'simple' && rm['audio-drama'] === 'free', JSON.stringify(rm));
+    // 2.1: 오디오 드라마는 요청대로 ‘이야기 기획·비교 → 전체 시나리오 → 최종 검토’ 간편 흐름 (쇼츠 50초 규칙 없음)
+    rec('추천 기본값: 정책·경제·역사 정밀 / 생활꿀팁·요리 간편 / 오디오 드라마 전용 간편 흐름', rm['senior-policy'] === 'precise' && rm['salary-lab'] === 'precise' && rm['history-shorts'] === 'precise' && rm['senior-tips'] === 'simple' && rm['cooking-shorts'] === 'simple' && rm['audio-drama'] === 'simple', JSON.stringify(rm));
     rec('‘뜻밖에유래’ 채널을 만들면 정밀 제작 추천', rm.origin === 'precise');
     const chBefore = await raw(p, KEY_CH);
     await p.goto(BASE + '#channel-edit/cooking-shorts'); await sleep(400);
@@ -145,6 +147,8 @@ async function seedOld(p) {
   }
 
   // ===== 4. 간편 제작 처음부터 끝까지 (요리 쇼츠) =====
+  //  2.1: 요리 쇼츠 간편 제작 = 주제 선정 → 레시피 및 대본 통합 제작·비교 → 최종 대본 완성·저장·복사
+  //       사실 검증·출처 검사는 같은 프로젝트를 정밀 제작으로 바꿔 이어서 확인 (모드 전환 시 내용 유지도 함께 검사)
   let simplePid = '';
   {
     await p.goto(BASE + '#channel/cooking-shorts'); await sleep(300);
@@ -154,71 +158,65 @@ async function seedOld(p) {
     const tp = (await topics(p, 'cooking-shorts')).find(t => t.title === '전자레인지 계란찜');
     rec('등록하고 바로 제작 시작 → 주제 등록 + 프로젝트 자동 생성', !!tp && pj && pj.topicId === tp.id && pj.mode === 'simple');
     rec('프로젝트 이름 자동: 채널 이름 · 주제', pj.name === '요리 쇼츠 · 전자레인지 계란찜', pj.name);
-    rec('간편 제작 5단계 표시', (await p.$$('#flowStages .flow-chip')).length === 5 && (await now(p)).includes('① 주제 선정 및 중복 확인'));
+    rec('간편 제작(요리) 3단계 · 주제가 정해져 있어 ② 단계에서 시작', (await p.$$('#flowStages .flow-chip')).length === 3 && (await now(p)).includes('② 레시피 및 대본 통합 제작·비교'), await now(p));
     rec('화면 상단에 지금 단계 · 이전/현재 프로젝트/저장하고 다음 버튼', await p.isVisible('#flowNow') && await p.isVisible('#flowPrev') && await p.isVisible('#flowTop') && await p.isVisible('#flowNext'));
     const g = await p.textContent('#flowStage .flow-guide');
     rec('초보자 안내: 지금 할 일 · 다음 할 일', g.includes('지금 할 일') && g.includes('다음 할 일'), g.slice(0, 80));
     let q = await p.inputValue('#flQ');
-    rec('① 질문 자동 준비 + 기존 제작 목록 · 중복 제외 지시', q.includes(DUP_RULE) && q.includes('전자레인지 계란찜'));
+    rec('② 질문 자동 준비: 채널 규칙 + 주제 (주제 추천 질문 아님)', q.includes('전자레인지 계란찜') && q.includes('5분 이내') && !q.includes(DUP_RULE));
     const meta = await p.textContent('#flQMeta');
-    rec('복사 전 글자 수와 포함된 자료 목록 표시', /질문 [\d,]+자/.test(meta) && meta.includes('채널 제작 규칙') && meta.includes('기존 제작 목록'), meta);
-    rec('AI 역할 추천값: 주제 추천은 ChatGPT 칸이 먼저', (await p.$$eval('#flAIs .ai-work', es => es.filter(e => e.offsetParent).map(e => e.dataset.ai))).join() === 'chatgpt');
+    rec('복사 전 글자 수와 포함된 자료 목록 표시', /질문 [\d,]+자/.test(meta) && meta.includes('채널 제작 규칙') && meta.includes('콘텐츠 주제'), meta);
+    rec('비교 단계: AI 칸 ChatGPT → Claude → Gemini', (await p.$$eval('#flAIs .ai-work', es => es.filter(e => e.offsetParent).map(e => e.dataset.ai))).join() === 'chatgpt,claude,gemini');
     const [pop] = await Promise.all([ctx.waitForEvent('page'), p.click('#flCard-chatgpt .aw-open')]);
     await sleep(200);
     rec('질문 복사하고 AI 열기 (복사 내용 = 질문)', pop.url().startsWith('https://chatgpt.com') && (await clip(p)) === q);
     await pop.close();
-    await answer(p, 'chatgpt', '추천 주제: 1. 전자레인지 계란찜 2. 컵 계란찜');
-    rec('답변 저장 → 글자 수·저장 시간 표시', /저장됨.*자.*\d{1,2}:\d{2}/.test(await p.textContent('#flS-chatgpt')), await p.textContent('#flS-chatgpt'));
+    rec('레시피·대본 단계: 제목·썸네일·설명란·해시태그 함께 요청', ['제목', '썸네일', '설명란', '해시태그'].every(x => q.includes(x)));
+    rec('대본 질문: 요리 쇼츠 고정 문구 유지 ([영상 · 정항공샷 90도] · 포멧 : 요리)', q.includes('[영상 · 정항공샷 90도]') && q.includes('포멧 : 요리'));
+    const SCRIPT = ['## 유튜브 제목', '2분 계란찜', '## 대본', '[영상 · 정항공샷 90도]', '자막: 계란을 풀어요', '내레이션: 계란 두 개를 물 백 밀리리터와 섞어요.', '[영상 · 정항공샷 90도]', '내레이션: 전자레인지에 2분 돌리면 끝.', '## 설명란', '초간단 계란찜', '## 해시태그', '#계란찜', '포멧 : 요리'].join('\n');
+    await answer(p, 'chatgpt', SCRIPT);
+    rec('답변 자동 저장 → 글자 수·저장 시간 표시', /저장됨.*자.*\d{1,2}:\d{2}/.test(await p.textContent('#flS-chatgpt')), await p.textContent('#flS-chatgpt'));
     const pj1 = await proj(p, simplePid);
-    rec('답변은 프로젝트 ①단계 칸에만 저장', pj1.steps.plan.answers.chatgpt.startsWith('추천 주제') && !pj1.steps.research.answers.chatgpt);
+    rec('답변은 프로젝트의 대본 칸에만 저장', pj1.steps.script.answers.chatgpt === SCRIPT && !pj1.steps.research.answers.chatgpt && !pj1.steps.plan.answers.chatgpt);
     await setVal(p, '#flA-chatgpt', '다른 내용');
     await p.click('#flCard-chatgpt button:has-text("붙여넣기")'); await sleep(300);
     rec('기존 답변을 바꾸면 알림', (await p.textContent('#toast')).includes('바꿨어요') || (await p.inputValue('#flA-chatgpt')) !== '');
-    await answer(p, 'chatgpt', '추천 주제: 1. 전자레인지 계란찜 2. 컵 계란찜');
-    await next(p);
-    rec('저장하고 다음 단계 → ② 자료 조사', (await now(p)).includes('② 자료 조사'));
-    q = await p.inputValue('#flQ');
-    rec('② 질문: 채널 규칙 + 주제 (주제 기획 결과는 기본 제외 · 선택 가능)', q.includes('전자레인지 계란찜') && q.includes('5분 이내') && !q.includes('추천 주제: 1.') && !!(await p.$('#flRef-plan')));
-    rec('자료 조사 AI 추천값: Claude', (await p.$$eval('#flAIs .ai-work', es => es.filter(e => e.offsetParent).map(e => e.dataset.ai))).join() === 'claude');
-    await p.click('#flMore'); await sleep(150);
-    rec('필요하면 다른 AI 답변 칸도 열기', (await p.$$eval('#flAIs .ai-work', es => es.filter(e => e.offsetParent).length)) === 3);
-    await answer(p, 'claude', '조사: 계란 2개, 물 100ml, 전자레인지 2분. https://www.example.go.kr/food?id=7&utm_source=ai');
-    await next(p);
-    rec('③ 대본 제작', (await now(p)).includes('③ 대본 제작'));
-    q = await p.inputValue('#flQ');
-    rec('이전 단계(자료 조사) 결과 자동 연결', q.includes('계란 2개, 물 100ml'));
-    rec('간편 대본 단계: 제목·썸네일·설명란·해시태그 함께 요청', ['제목', '썸네일', '설명란', '해시태그'].every(x => q.includes(x)));
-    rec('③ 대본 질문: 요리 쇼츠 고정 문구 유지 ([영상 · 정항공샷 90도] · 포멧 : 요리)', q.includes('[영상 · 정항공샷 90도]') && q.includes('포멧 : 요리'));
-    rec('같은 자료가 질문에 두 번 들어가지 않음', q.split('계란 2개, 물 100ml').length === 2);
-    const SCRIPT = ['## 유튜브 제목', '2분 계란찜', '## 대본', '[영상 · 정항공샷 90도]', '자막: 계란을 풀어요', '내레이션: 계란 두 개를 물 백 밀리리터와 섞어요.', '[영상 · 정항공샷 90도]', '내레이션: 전자레인지에 2분 돌리면 끝.', '## 설명란', '초간단 계란찜', '## 해시태그', '#계란찜', '포멧 : 요리'].join('\n');
     await answer(p, 'chatgpt', SCRIPT);
+    await answer(p, 'claude', '레시피: 계란 2개, 물 100ml, 전자레인지 2분.');
+    await setVal(p, '#flCmpAns', '비교: 계란 2개·물 100ml 레시피가 정확'); await sleep(800);
+    // 같은 프로젝트를 정밀 제작으로 바꿔 검증·제목 단계까지 확인
+    await p.click('#flowModeBtn'); await sleep(150); await p.click('#modeTo-precise'); await sleep(500);
+    rec('제작 모드를 바꿔도 저장된 답변 그대로 · 대본 단계에서 이어서', (await now(p)).includes('세 AI 대본 제작') && (await p.inputValue('#flA-chatgpt')) === SCRIPT, await now(p));
     await next(p);
-    rec('④ 사실 검증', (await now(p)).includes('④ 사실 검증'));
+    rec('간편에서 저장한 비교 결과가 정밀 ‘대본 비교 및 종합’에 그대로', (await now(p)).includes('⑤ 대본 비교 및 종합') && (await p.inputValue('#flCmpAns')).startsWith('비교: 계란 2개'));
+    await next(p);
+    rec('⑥ 교차 사실 검증', (await now(p)).includes('⑥ 교차 사실 검증'));
     const targets = await p.$$eval('#flCkTargets label', es => es.map(e => e.textContent));
     rec('검증 대상에 대본 답변·최종 대본 표시 (제목·글자 수·저장 시간)', targets.some(t => t.includes('ChatGPT 대본 답변') && /본문 [\d,]+자/.test(t) && t.includes('저장')) && targets.some(t => t.includes('최종 대본')), targets.join(' | '));
     rec('검증 AI 추천값: Claude (대본 AI와 다름)', (await p.inputValue('#flCkAi')) === 'claude');
-    await p.click('#flowStage button:has-text("검증 요청 질문 만들기")'); await sleep(250);
+    await p.click('#flCkTargets label:has-text("ChatGPT 대본 답변")'); await sleep(250);
     const ck = await p.inputValue('#flCkPrompt');
     rec('검증 질문에 실제 대본 본문 + 시작·끝 표시', ck.includes('[검증 대상 대본 시작]') && ck.includes('[검증 대상 대본 끝]') && ck.includes('내레이션: 계란 두 개를 물 백 밀리리터와 섞어요.') && ck.indexOf('[검증 대상 대본 시작]') < ck.indexOf('계란 두 개를') && ck.indexOf('계란 두 개를') < ck.indexOf('[검증 대상 대본 끝]'));
     rec('검증 질문: 본문이 없으면 없다고 말하라는 확인 + 고정 문구', ck.includes('본문이 전달되지 않았다') && ck.includes('포멧 : 요리'));
+    await p.click('#flCkPromptBox summary'); await sleep(100);
     await p.click('#flowStage button:has-text("검증 대상 본문만 복사")'); await sleep(200);
     rec('검증 대상 본문만 따로 복사', (await clip(p)) === SCRIPT);
-    await setVal(p, '#flCkAns', '검증: 전자레인지 시간은 기기마다 다름 (확인 필요). 참고 https://www.foodsafety.example.kr/guide?utm_medium=x&page=2');
-    await p.click('#flowStage button:has-text("검증 결과 저장")'); await sleep(400);
+    await setVal(p, '#flCkAns', '검증: 전자레인지 시간은 기기마다 다름 (확인 필요). 참고 https://www.foodsafety.example.kr/guide?utm_medium=x&page=2'); await sleep(800);
+    await p.click('#flCkLast button:has-text("주소를 출처로")'); await sleep(300);
     let mt = await modalText(p);
-    rec('검증 결과에 주소가 있으면 출처로 넣을지 먼저 묻기', p.dialogs.some(d => d.includes('출처 관리')) && mt.includes('foodsafety.example.kr/guide?page=2'), mt.slice(0, 120));
+    rec('검증 결과에 주소가 있으면 출처로 넣을 주소를 고르게 함', mt.includes('foodsafety.example.kr/guide?page=2'), mt.slice(0, 120));
     rec('추적용 매개변수만 지우고 원래 주소 기능 유지', mt.includes('page=2') && !mt.includes('utm_'));
     await p.click('#urlAdd'); await sleep(300);
     const srcs = (await reviews(p)).filter(r => r.kind === 'source' && r.scope === 'p:' + simplePid + ':script');
     rec('사용자 확인 후 출처 등록 (상태: 미확인 · 자동 확인 안 함)', srcs.length === 1 && srcs[0].status === 'unchecked' && srcs[0].url === 'https://www.foodsafety.example.kr/guide?page=2');
     const ckRec = (await reviews(p)).find(r => r.kind === 'check' && r.scope === 'p:' + simplePid + ':script');
     rec('검증 결과 저장 (대상 본문 함께 보관) · “사실 확정” 아님 안내', !!ckRec && ckRec.targetText === SCRIPT && (await p.textContent('#flCkLast')).includes('사실이 확인된 것은 아니'), await p.textContent('#flCkLast'));
-    await next(p);
-    rec('⑤ 최종 대본 저장 및 다운로드', (await now(p)).includes('⑤ 최종 대본') && await p.isVisible('#pjFinal') && await p.isVisible('#fnBuild'));
+    await next(p); await next(p);
+    rec('⑧ 최종 대본 저장 및 다운로드', (await now(p)).includes('⑧ 최종 대본') && await p.isVisible('#pjFinal') && await p.isVisible('#fnBuild'));
     rec('A. 보낼 질문 / B. 받은 실제 최종 대본 칸 구분', (await p.textContent('#fnTitle')).includes('🅰️') && (await p.textContent('#pjFinalLabel')).includes('🅱️'));
     await p.click('#fnBuild'); await sleep(250);
     const fq = await p.inputValue('#fnPrompt');
-    rec('최종 요청: 자료 자동 준비 (대본·검증·출처) · 대본 한 번만', fq.includes('계란 두 개를 물 백 밀리리터와') && fq.includes('전자레인지 시간은 기기마다') && fq.includes('foodsafety.example.kr') && fq.split('내레이션: 계란 두 개를').length === 2);
+    rec('최종 요청: 자료 자동 준비 (대본 비교 결과·검증·출처) · 같은 자료 한 번만', fq.includes('비교: 계란 2개') && fq.includes('전자레인지 시간은 기기마다') && fq.includes('foodsafety.example.kr') && fq.split('비교: 계란 2개').length === 2);
     await setVal(p, '#pjFinal', fq); await sleep(600);
     rec('최종 대본 칸에 요청 질문을 붙여넣으면 경고 (내용은 지우지 않음)', await p.isVisible('#fnGuard') && (await p.inputValue('#pjFinal')) === fq);
     await setVal(p, '#pjFinal', SCRIPT); await sleep(700);
@@ -236,11 +234,11 @@ async function seedOld(p) {
     rec('한국어 TXT 다운로드 (UTF-8 · 이름에 프로젝트·날짜)', buf.toString('utf8').includes('내레이션: 계란 두 개를') && name.includes('계란찜') && name.includes(today()) && name.endsWith('.txt'), name);
     await sleep(300);
     const prog = await p.$$eval('#flowProgress li', es => es.map(e => e.textContent));
-    rec('진행 상황: 주제·조사·대본·검증·최종·TXT 모두 완료', prog.length === 6 && prog.every(t => t.startsWith('✅')), prog.join('|'));
+    rec('진행 상황 = 실제 단계 (안 한 단계는 ⬜) + TXT 표시', prog.length === 10 && prog.some(t => t.startsWith('⬜') && t.includes('세 AI 자료 조사')) && prog.some(t => t.startsWith('✅') && t.includes('⑧ 최종 대본')) && prog.some(t => t.startsWith('✅') && t.includes('TXT')) && (await p.textContent('#flowProgSum')).trim() === '5/8 단계', prog.join('|'));
     const tp2 = (await topics(p, 'cooking-shorts')).find(t => t.title === '전자레인지 계란찜');
     rec('최종 대본 저장·다운로드해도 주제 제작 상태 그대로 (완료 아님)', tp2.status !== 'done' && (await p.textContent('#flowDoneNote')).includes('직접'));
     await p.click('#flowPrev'); await sleep(400);
-    rec('이전 단계로 돌아가기 (④ 사실 검증)', (await now(p)).includes('④'));
+    rec('이전 단계로 돌아가기 (⑦ 제목 및 썸네일)', (await now(p)).includes('⑦'));
     await p.click('#flowTop'); await sleep(900);
     rec('현재 프로젝트로 돌아가기 버튼 → 프로젝트 맨 위', await p.evaluate(() => window.scrollY < 400) && (await curPid(p)) === simplePid);
   }
@@ -261,6 +259,10 @@ async function seedOld(p) {
     precPid = await curPid(p);
     const pj = await proj(p, precPid);
     rec('정밀 제작 8단계 + 자동 이름', pj.mode === 'precise' && (await p.$$('#flowStages .flow-chip')).length === 8 && pj.name === '역사 쇼츠 · 세종대왕의 한글 창제', pj.name);
+    rec('주제가 정해진 새 프로젝트는 ② 단계에서 시작 (2.1)', (await now(p)).includes('② 세 AI 자료 조사'), await now(p));
+    // ① 주제 선정으로 돌아가 ‘주제 바꾸기’를 열면 추천 질문·중복 검사 확인
+    await p.click('#flowStages .flow-chip >> nth=0'); await sleep(400);
+    await p.click('#flTopicChange'); await sleep(300);
     await p.click('#flDupOther'); await sleep(300);
     let q = await p.inputValue('#flQ');
     rec('다른 채널 제작 목록도 선택적으로 중복 검사에 포함', q.includes('전자레인지 계란찜') && q.includes('세종대왕 한글 창제') && q.includes('이순신 명량 해전'));
@@ -274,12 +276,10 @@ async function seedOld(p) {
     await answer(p, 'gemini', '조사 C: 1446년 훈민정음 반포 https://example.org/hangul');
     await next(p);
     rec('③ 자료 조사 결과 종합', (await now(p)).includes('자료 조사 결과 종합'));
-    rec('종합할 답변 3개 자동 표시', (await p.$$('#flSyPick input')).length === 3);
-    await p.click('#flowStage button:has-text("종합 요청 질문 만들기")'); await sleep(250);
-    const sp = await p.inputValue('#flSyPrompt');
+    rec('종합할 답변 3개 자동 표시', (await p.textContent('#flCmpInfo')).includes('답변 3개'));
+    const sp = await p.inputValue('#flCmpPrompt');
     rec('자료 조사 종합 요청 문구 자동 (일치 사실·다른 주장·공식 출처·확인 안 된 내용)', sp.includes('조사 A') && sp.includes('조사 C') && /일치/.test(sp) && /공식 출처/.test(sp) && /확인/.test(sp));
-    await setVal(p, '#flSyAns', '종합: 1443년 창제·1446년 반포 (공식 기록 확인 필요)');
-    await p.click('#flowStage button:has-text("종합 결과 저장")'); await sleep(300);
+    await setVal(p, '#flCmpAns', '종합: 1443년 창제·1446년 반포 (공식 기록 확인 필요)'); await sleep(800);
     const syn = (await reviews(p)).filter(r => r.kind === 'synth' && r.scope === 'p:' + precPid + ':research');
     const pjr = await proj(p, precPid);
     rec('종합 결과 저장 · 원래 세 AI 답변 그대로', syn.length === 1 && pjr.steps.research.answers.claude.startsWith('조사 A') && pjr.steps.research.answers.gemini.startsWith('조사 C'));
@@ -291,33 +291,30 @@ async function seedOld(p) {
     await answer(p, 'claude', HS + '\n(Claude)');
     await answer(p, 'chatgpt', HS + '\n(ChatGPT)');
     await next(p);
-    rec('⑤ 대본 비교 및 종합 (답변 2개로도 진행)', (await now(p)).includes('대본 비교 및 종합') && (await p.$$('#flSyPick input')).length === 2);
-    await p.click('#flowStage button:has-text("종합 요청 질문 만들기")'); await sleep(250);
-    const sp2 = await p.inputValue('#flSyPrompt');
+    rec('⑤ 대본 비교 및 종합 (답변 2개로도 진행)', (await now(p)).includes('대본 비교 및 종합') && (await p.textContent('#flCmpInfo')).includes('답변 2개'));
+    const sp2 = await p.inputValue('#flCmpPrompt');
     rec('대본 종합 요청: 장점 통합·채널 규칙·길이·불확실한 사실 제외', /장점/.test(sp2) && /길이/.test(sp2) && /확인되지 않은 사실/.test(sp2));
     const FINAL_SYN = '## 대본\n내레이션: 1443년 세종대왕은 백성을 위해 한글을 만들었어요.\n내레이션: 그리고 1446년에 세상에 알렸죠.\n## 해시태그\n#역사';
-    await setVal(p, '#flSyAns', FINAL_SYN);
-    await p.click('#flowStage button:has-text("종합 결과 저장")'); await sleep(300);
+    await setVal(p, '#flCmpAns', FINAL_SYN); await sleep(800);
     await next(p);
     rec('⑥ 교차 사실 검증', (await now(p)).includes('교차 사실 검증'));
     const first = await p.$eval('#flCkTargets input:checked', e => e.closest('label').textContent);
-    rec('기본 검증 대상 = 최근 대본 종합 결과 (본문 글자 수 표시)', first.includes('대본 종합 결과') && /본문 [\d,]+자/.test(first), first);
-    await p.click('#flowStage button:has-text("검증 요청 질문 만들기")'); await sleep(250);
+    rec('기본 검증 대상 = 최근 대본 종합 결과 (본문 글자 수 표시)', first.includes('대본 비교·종합 결과') && /본문 [\d,]+자/.test(first), first);
     let ck = await p.inputValue('#flCkPrompt');
     rec('종합 대본 본문이 검증 질문에 정확히 포함 (전달 문제 수정)', ck.includes(FINAL_SYN.split('\n')[1]) && ck.includes('[검증 대상 대본 시작]') && ck.includes('[검증 대상 대본 끝]'));
-    // 대상을 바꾸면 이전 질문은 지움 → 오래된 질문 복사 방지
+    // 대상을 바꾸면 질문을 그 대상으로 바로 다시 만듦 → 오래된 질문 복사 방지 (2.1)
     await p.click('#flCkTargets label:has-text("Claude 대본 답변")'); await sleep(200);
-    rec('검증 대상을 바꾸면 예전 질문을 지움', (await p.inputValue('#flCkPrompt')) === '' && !(await p.isVisible('#flCkPromptBox')));
-    await p.click('#flCkTargets label:has-text("대본 종합 결과")'); await sleep(200);
-    await p.click('#flowStage button:has-text("검증 요청 질문 만들기")'); await sleep(200);
+    const ckC = await p.inputValue('#flCkPrompt');
+    rec('검증 대상을 바꾸면 예전 질문 대신 새 대상 질문으로 바뀜', ckC.includes('(Claude)') && !ckC.includes('백성을 위해 한글을'));
+    await p.click('#flCkTargets label:has-text("대본 비교·종합 결과")'); await sleep(200);
+    await p.click('#flCkPromptBox summary'); await sleep(100);
     // 질문을 고쳐 본문을 지운 채 보내려 하면 확인
     await setVal(p, '#flCkPrompt', '본문 없는 질문');
     p.dialogs.length = 0;
-    await p.click('#flowStage button:has-text("복사만")'); await sleep(250);
+    await p.click('#flowStage button:has-text("검증 질문만 복사")'); await sleep(250);
     rec('질문에서 검증 본문이 빠지면 보내기 전에 확인', p.dialogs.some(d => d.includes('본문이 빠져')));
     rec('교차 검증 안내: 대본 쓴 AI와 같으면 다른 AI 권장', (await setVal(p, '#flCkAi', 'chatgpt'), (await p.textContent('#flCkAiWarn')).includes('다른 AI')));
-    await setVal(p, '#flCkAns', '검증: 1443년·1446년 맞음 (실록 확인 권장)');
-    await p.click('#flowStage button:has-text("검증 결과 저장")'); await sleep(300);
+    await setVal(p, '#flCkAns', '검증: 1443년·1446년 맞음 (실록 확인 권장)'); await sleep(800);
     await closeModal(p);
     await next(p);
     rec('⑦ 제목 및 썸네일 선정 (Gemini 추천)', (await now(p)).includes('제목 및 썸네일') && (await p.$$eval('#flAIs .ai-work', es => es.filter(e => e.offsetParent).map(e => e.dataset.ai)))[0] === 'gemini');
@@ -344,12 +341,14 @@ async function seedOld(p) {
     await p.evaluate(id => { const b = [...document.querySelectorAll('#topicList button')].find(x => /제작/.test(x.textContent) && x.closest('[data-id="' + id + '"]')); }, tp.id);
     const n0 = (await projects(p)).length;
     await p.fill('#topicInput', '전자레인지 계란찜'); await p.click('#topicAddStart'); await sleep(300);
-    await p.click('#dupAddGo'); await sleep(400);
-    // 새로 등록된 같은 이름 주제는 다른 주제이므로 기존 프로젝트 확인 대상이 아님 → 직접 기존 주제로 확인
-    await p.goto(BASE + '#projects'); await sleep(200);
-    await p.evaluate(() => {});
+    // 2.1: 같은 주제는 다시 등록하지 않고 기존 주제로 진행 → 그 주제의 기존 프로젝트를 먼저 보여 줌
+    rec('같은 제목 주제는 다시 등록하지 않고 기존 주제로 진행 안내', await p.isVisible('#dupUseOld') && !(await p.$('#dupAddGo')));
+    await p.click('#dupUseOld'); await sleep(400);
+    const mt0 = await modalText(p);
+    rec('기존 주제로 진행 → 기존 프로젝트를 먼저 보여 줌', mt0.includes('요리 쇼츠 · 전자레인지 계란찜') && await p.isVisible('#sameNew'), mt0.slice(0, 100));
+    await closeModal(p);
     const n1 = (await projects(p)).length;
-    rec('같은 제목 주제를 다시 등록할 때도 사용자 확인 후에만 진행', n1 === n0 + 1);
+    rec('같은 제목 주제를 다시 등록하지 않고 프로젝트도 늘지 않음', n1 === n0 && (await topics(p, 'cooking-shorts')).filter(t => t.title === '전자레인지 계란찜').length === 1);
     // 기존 주제로 새 프로젝트 → 기존 프로젝트 먼저 보여 주기
     await p.goto(BASE + '#channel/cooking-shorts'); await sleep(300);
     await p.evaluate(() => document.getElementById('newProjFromChannel') && 0);
@@ -376,14 +375,16 @@ async function seedOld(p) {
     await p.click('#npCreate'); await sleep(700);
     const ep = await curPid(p);
     await p.click('#flowStages [data-stage="check"]'); await sleep(400);
-    rec('검증 대상이 비어 있으면 안내 + 대상 고르기 막힘', (await p.textContent('#flCkInfo')).includes('검증할 본문이 없어요') && (await p.$$eval('#flCkTargets input', es => es.every(e => e.disabled))));
-    await p.click('#flowStage button:has-text("검증 요청 질문 만들기")'); await sleep(250);
-    rec('빈 대상으로는 검증 질문을 만들지 않음', (await p.inputValue('#flCkPrompt')) === '' && (await p.textContent('#toast')).includes('비어'));
+    rec('검증 대상이 비어 있으면 안내 + 대상 고르기 막힘', (await p.textContent('#flCkInfo')).includes('검증할 대본이 없어요') && (await p.$$eval('#flCkTargets input', es => es.every(e => e.disabled))));
+    await p.click('#flCkPromptBox summary'); await sleep(100);
+    await p.click('#flowStage button:has-text("검증 질문만 복사")'); await sleep(250);
+    rec('빈 대상으로는 검증 질문을 만들지 않음 (보내기 버튼 꺼짐)', (await p.inputValue('#flCkPrompt')) === '' && (await p.isDisabled('#flCkSend')) && (await p.textContent('#toast')).includes('비어'));
     // 긴 질문 복사
     await p.click('#flowStages [data-stage="research"]'); await sleep(400);
     const LONG = '긴 자료 '.repeat(6000) + '끝표시';
+    await p.evaluate(() => { document.querySelector('#flQBox').open = true; });
     await setVal(p, '#flQ', LONG); await sleep(600);
-    await p.click('#flowStage button:has-text("질문만 복사")'); await sleep(300);
+    await p.click('#flQBox button:has-text("질문만 복사")'); await sleep(300);
     const c = await clip(p);
     rec('긴 질문(3만 자 이상) 복사: 잘림 없이 끝까지', c.length === LONG.length && c.endsWith('끝표시'), String(c.length));
     // 클립보드 실패 → 수동 복사 창
@@ -391,7 +392,7 @@ async function seedOld(p) {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')), readText: () => Promise.reject(new Error('denied')) } });
       document.execCommand = () => false;
     });
-    await p.click('#flowStage button:has-text("질문만 복사")'); await sleep(400);
+    await p.click('#flQBox button:has-text("질문만 복사")'); await sleep(400);
     const mt = await modalText(p);
     rec('클립보드 복사 실패 → 직접 복사 안내 창 (전체 내용 · 전체 선택)', mt.includes('직접 복사') && (await p.inputValue('#manualCopyText')).length === LONG.length && await p.isVisible('#manualSelect'), mt.slice(0, 60));
     await closeModal(p);
@@ -424,7 +425,9 @@ async function seedOld(p) {
     const t2 = await p.textContent('#pjFinalTime');
     rec('화면에서 말하기 속도 바꾸기 → 예상 시간 다시 계산 · 설정 저장', t1 !== t2 && (await stored(p, KEY_PREFS)).readCps === 4.5, t1 + ' → ' + t2);
     const ad = await p.evaluate(() => { const C = window.ATS_CH; const ch = JSON.parse(localStorage.getItem('ats.channels.v1')).list.find(c => c.id === 'audio-drama'); return { mode: C.channelMode(ch), stages: C.flowStages(C.channelMode(ch)).length, t: C.targetSeconds(ch.length) }; });
-    rec('오디오 드라마: 쇼츠 50초 규칙을 강제하지 않음 (기존 장편 방식 · 목표 50분)', ad.mode === 'free' && ad.t && ad.t.max >= 3000, JSON.stringify(ad));
+    // 2.1: 오디오 드라마 전용 간편 흐름 (이야기 기획·비교 → 전체 시나리오 → 최종 검토 → 저장), 목표 50분
+    const adSt = await p.evaluate(() => { const C = window.ATS_CH; const ch = JSON.parse(localStorage.getItem('ats.channels.v1')).list.find(c => c.id === 'audio-drama'); return C.flowStages('simple', ch).map(s => s.title).join('|'); });
+    rec('오디오 드라마: 쇼츠 50초 규칙을 강제하지 않음 (전용 흐름 · 목표 50분)', ad.mode === 'simple' && ad.t && ad.t.max >= 3000 && /시나리오/.test(adSt) && !/50초/.test(adSt), JSON.stringify(ad) + ' ' + adSt);
   }
 
   // ===== 9. 백업·복원 호환 =====
@@ -433,7 +436,7 @@ async function seedOld(p) {
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#exportJson')]);
     const bp = path.join(OUT, 'wf-backup.json'); await dl.saveAs(bp);
     const data = JSON.parse(fs.readFileSync(bp, 'utf8'));
-    rec('전체 백업에 제작 모드·단계·AI 역할 포함', data.projects.list.some(x => x.id === simplePid && x.mode === 'simple' && x.stage) && data.projects.list.some(x => x.id === precPid && x.mode === 'precise'));
+    rec('전체 백업에 제작 모드·단계·AI 역할 포함', data.projects.list.some(x => x.id === simplePid && x.mode && x.stage) && data.projects.list.some(x => x.id === precPid && x.mode === 'precise'), JSON.stringify(data.projects.list.map(x => [x.id === simplePid ? 'S' : x.id === precPid ? 'P' : x.id, x.mode, x.stage])));
     const c2 = await newCtx(b); const q2 = await open(c2, '#saved');
     await q2.setInputFiles('#importFile', bp); await sleep(400);
     await q2.click('#modalOk'); await sleep(400);
@@ -464,17 +467,18 @@ async function seedOld(p) {
   {
     const p2 = await ctx.newPage(); p2.on('dialog', d => d.accept());
     await p2.goto(BASE + '#project/' + precPid); await sleep(400);
-    await p.goto(BASE + '#project/' + precPid); await sleep(400);
-    await p.click('#flowStages [data-stage="title"]'); await sleep(400);
-    await answer(p, 'claude', '탭1 제목 후보');
+    await p.goto(BASE + '#project/' + precPid); await sleep(900);
+    // 2.1: 제목 단계는 AI 하나 → 세 AI 칸이 있는 자료 조사 단계에서 확인
+    await p.click('#flowStages [data-stage="research"]'); await sleep(400);
+    await answer(p, 'claude', '탭1 조사 수정');
     await p2.bringToFront(); await p2.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await sleep(500);
     const t2 = await proj(p2, precPid);
-    rec('다른 탭에서 저장한 단계 답변을 덮어쓰지 않음', t2.steps.title.answers.claude === '탭1 제목 후보' && t2.steps.title.answers.gemini.startsWith('제목:'));
+    rec('두 탭이 같은 프로젝트를 열어도 단계 이동이 서로 되돌려지지 않음', (await now(p)).includes('② 세 AI 자료 조사') && (await proj(p, precPid)).stage === 'research', await now(p));
+    rec('다른 탭에서 저장한 단계 답변을 덮어쓰지 않음', t2.steps.research.answers.claude === '탭1 조사 수정' && t2.steps.research.answers.gemini.startsWith('조사 C'));
     await p2.close();
     await p.evaluate(() => { const o = Storage.prototype.setItem; window.__o = o; Storage.prototype.setItem = function (k, v) { if (k === 'ats.projects.v1' || k === 'ats.draft.v1') throw new DOMException('full', 'QuotaExceededError'); return o.call(this, k, v); }; });
     const keep = await raw(p, KEY_PJ);
-    await setVal(p, '#flA-chatgpt', '저장 실패 테스트');
-    await p.click('#flCard-chatgpt button:has-text("답변 저장")'); await sleep(300);
+    await setVal(p, '#flA-chatgpt', '저장 실패 테스트'); await sleep(900); // 2.1: 저장 버튼 없이 자동 저장
     rec('저장 실패 → 안내 · 기존 데이터 그대로 · 입력 내용은 화면에 남음', (await raw(p, KEY_PJ)) === keep && (await p.inputValue('#flA-chatgpt')) === '저장 실패 테스트' && /저장하지 못|저장 공간/.test(await p.textContent('#toast')));
     await p.evaluate(() => { Storage.prototype.setItem = window.__o; });
     await p.reload(); await sleep(300);
@@ -484,13 +488,13 @@ async function seedOld(p) {
   {
     const c4 = await newCtx(b, { serviceWorkers: 'allow' });
     const g = await open(c4);
-    // 예전 버전(v9) 캐시가 있는 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
+    // 예전 버전(v10) 캐시가 있는 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
     await g.evaluate(() => navigator.serviceWorker.ready); await sleep(300);
-    await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); const c = await caches.open('ai-triple-studio-v9'); await c.put('old-file', new Response('x')); });
+    await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); const c = await caches.open('ai-triple-studio-v10'); await c.put('old-file', new Response('x')); });
     await g.reload(); await sleep(300);
     await g.evaluate(() => navigator.serviceWorker.ready); await sleep(800);
     const keys = await g.evaluate(() => caches.keys());
-    rec('서비스 워커 v10 설치 · 예전 v9 캐시 삭제', keys.includes('ai-triple-studio-v10') && !keys.includes('ai-triple-studio-v9'), keys.join(','));
+    rec('서비스 워커 v11 설치 · 예전 v10 캐시 삭제', keys.includes('ai-triple-studio-v11') && !keys.includes('ai-triple-studio-v10'), keys.join(','));
     await seedOld(g); await g.reload(); await sleep(400);
     await c4.setOffline(true);
     await g.reload(); await sleep(600);
@@ -508,8 +512,8 @@ async function seedOld(p) {
   {
     await p.goto(BASE + '#project/' + simplePid); await sleep(300);
     await p.click('#flowStages [data-stage="research"]'); await sleep(400);
-    const href = await p.$eval('#flCard-claude .aw-link', a => a.href);
-    rec('팝업이 막혀도 누를 수 있는 AI 열기 링크', href.startsWith('https://claude.ai'));
+    const href = await p.$eval('#flCard-claude a.aw-name', a => a.href);
+    rec('팝업이 막혀도 누를 수 있는 AI 이름 링크 (2.1: AI 이름 = 바로가기)', href === 'https://claude.ai/');
   }
 
   // ===== 13. 갤럭시 화면 크기별 · 라이트/다크 =====
