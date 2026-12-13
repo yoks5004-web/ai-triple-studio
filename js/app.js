@@ -114,13 +114,37 @@
   function savePrefs() { saveJSON(KEY_PREFS, prefs); }
 
   // ---------- 클립보드 ----------
-  // https(GitHub Pages)에서는 Clipboard API, 파일로 직접 열었을 때는 execCommand 로 대체
+  // 브라우저별 차이
+  //  · 크롬 / 삼성 인터넷(https): Clipboard API 사용 가능 (처음 한 번 '허용' 필요)
+  //  · 네이버·카카오톡 등 앱 내장 브라우저(WebView): 보안상 클립보드 읽기 권한을 줄 수 없어
+  //    readText()가 거부되거나, 빈 값을 주거나, 아예 응답하지 않는다.
+  //    → 자동 붙여넣기를 시도하지 않고 바로 입력칸에 커서를 두고 '길게 눌러 붙여넣기'를 안내한다.
+  var UA = navigator.userAgent || '';
+  var IN_APP = /NAVER\(inapp|KAKAOTALK|DaumApps|Line\/|Instagram|FBAN|FBAV|; wv\)/i.test(UA);
+  var CLIP_TIMEOUT = 1500;   // 응답이 없으면 이 시간 뒤 안내로 전환
+  var clipReadBlocked = false; // 한 번 막히면 이 화면에서는 기다리지 않고 바로 안내
+
+  function withTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+      var t = setTimeout(function () { reject(new Error('timeout')); }, ms);
+      Promise.resolve(promise).then(
+        function (v) { clearTimeout(t); resolve(v); },
+        function (e) { clearTimeout(t); reject(e); }
+      );
+    });
+  }
+
+  // 복사: ① 클릭 직후 동기 방식(execCommand) → 앱 내장 브라우저 포함 가장 넓게 동작
+  //       ② 안 되면 Clipboard API (응답 없으면 시간 제한)
   function copyText(text) {
     if (!text) { toast('복사할 내용이 없습니다.'); return Promise.resolve(false); }
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return legacyCopy(text); });
+    if (legacyCopy(text)) return Promise.resolve(true);
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      var p;
+      try { p = navigator.clipboard.writeText(text); } catch (e) { p = Promise.reject(e); }
+      return withTimeout(p, CLIP_TIMEOUT).then(function () { return true; }, function () { return false; });
     }
-    return Promise.resolve(legacyCopy(text));
+    return Promise.resolve(false);
   }
   function legacyCopy(text) {
     var active = document.activeElement;
@@ -143,22 +167,108 @@
     }
     return ok;
   }
-  function readClipboard() {
-    if (navigator.clipboard && navigator.clipboard.readText && window.isSecureContext) {
-      return navigator.clipboard.readText();
-    }
-    return Promise.reject(new Error('unsupported'));
+
+  function canAutoRead() {
+    return !clipReadBlocked && !IN_APP && window.isSecureContext &&
+      !!(navigator.clipboard && typeof navigator.clipboard.readText === 'function');
   }
+
+  // 입력칸에 커서를 두기 (내용 끝). 내용은 절대 바꾸지 않는다.
+  function focusEnd(textarea) {
+    try { textarea.focus({ preventScroll: true }); } catch (e) { textarea.focus(); }
+    var n = textarea.value.length;
+    try { textarea.setSelectionRange(n, n); } catch (e) { /* 무시 */ }
+    if (textarea.scrollIntoView) {
+      try { textarea.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { textarea.scrollIntoView(); }
+    }
+  }
+
+  // 일부 WebView는 앱이 허용하면 execCommand('paste')가 동작한다 (클릭 안에서 동기 실행)
+  function tryExecPaste(textarea) {
+    var ok = false;
+    try {
+      textarea.focus();
+      textarea.select();
+      ok = document.execCommand('paste') === true;
+    } catch (e) { ok = false; }
+    if (ok) textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    return ok;
+  }
+
+  var GUIDE_MSG = {
+    inapp: '이 앱 안의 브라우저(네이버 앱 등)는 보안상 자동 붙여넣기를 막아요. 입력칸을 <b>길게 눌러</b> ‘<b>붙여넣기</b>’를 누르세요.',
+    denied: '클립보드 권한이 꺼져 있어요. 입력칸을 <b>길게 눌러</b> ‘<b>붙여넣기</b>’를 누르세요. (주소창 🔒 → 권한에서 클립보드를 허용하면 버튼도 동작합니다)',
+    empty: '클립보드에서 가져온 내용이 없어요. 복사한 내용이 있다면 입력칸을 <b>길게 눌러</b> ‘<b>붙여넣기</b>’를 누르세요.',
+    unsupported: '이 브라우저에서는 자동 붙여넣기가 안 돼요. 입력칸을 <b>길게 눌러</b> ‘<b>붙여넣기</b>’를 누르세요.'
+  };
+
+  function guideFor(textarea) {
+    var g = textarea.nextElementSibling;
+    if (g && g.classList.contains('paste-guide')) return g;
+    g = document.createElement('div');
+    g.className = 'paste-guide hidden';
+    g.setAttribute('role', 'status');
+    g.setAttribute('aria-live', 'polite');
+    var msg = document.createElement('p');
+    msg.className = 'pg-msg';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'pg-close';
+    close.textContent = '확인';
+    close.addEventListener('click', function () { hideGuide(textarea); });
+    g.appendChild(msg);
+    g.appendChild(close);
+    textarea.parentNode.insertBefore(g, textarea.nextSibling);
+    // 사용자가 직접 붙여넣거나 입력하면 안내를 닫는다
+    textarea.addEventListener('input', function () { hideGuide(textarea); });
+    return g;
+  }
+  function showGuide(textarea, reason) {
+    var g = guideFor(textarea);
+    // 메시지는 고정 문구만 사용 (사용자 내용 없음)
+    $('.pg-msg', g).innerHTML = '📋 ' + (GUIDE_MSG[reason] || GUIDE_MSG.unsupported);
+    g.classList.remove('hidden');
+    toast('입력칸을 길게 눌러 ‘붙여넣기’를 선택하세요.');
+  }
+  function hideGuide(textarea) {
+    var g = textarea.nextElementSibling;
+    if (g && g.classList.contains('paste-guide')) g.classList.add('hidden');
+  }
+
   function pasteInto(textarea, onDone) {
-    readClipboard().then(function (text) {
-      if (!text) { toast('클립보드가 비어 있습니다.'); return; }
+    hideGuide(textarea);
+
+    // 자동 읽기가 불가능한 환경: 클릭 안에서 바로 커서 이동 → 키보드가 올라오고 길게 눌러 붙여넣기 가능
+    if (!canAutoRead()) {
+      if (tryExecPaste(textarea)) {
+        focusEnd(textarea);
+        toast('붙여넣었습니다.');
+        if (onDone) onDone();
+        return;
+      }
+      focusEnd(textarea);
+      showGuide(textarea, IN_APP ? 'inapp' : 'unsupported');
+      return;
+    }
+
+    var p;
+    try { p = navigator.clipboard.readText(); } catch (e) { p = Promise.reject(e); }
+    withTimeout(p, CLIP_TIMEOUT).then(function (text) {
+      if (typeof text !== 'string' || !text) {
+        focusEnd(textarea);
+        showGuide(textarea, 'empty');
+        return;
+      }
       textarea.value = text;
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      focusEnd(textarea);
       toast('붙여넣었습니다.');
       if (onDone) onDone();
-    }).catch(function () {
-      textarea.focus();
-      toast('입력칸을 길게 눌러 ‘붙여넣기’를 선택하세요.');
+    }).catch(function (err) {
+      var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+      clipReadBlocked = true;
+      focusEnd(textarea);
+      showGuide(textarea, denied ? 'denied' : 'unsupported');
     });
   }
 
