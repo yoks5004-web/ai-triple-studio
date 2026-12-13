@@ -25,6 +25,7 @@ async function newCtx(b, opts = {}) {
 }
 async function open(ctx, hash = '') {
   const p = await ctx.newPage();
+  p.setDefaultTimeout(8000); // 한 단계가 막혀도 전체가 오래 멈추지 않게
   p.errs = []; p.dialogs = []; p.dialogAnswer = true;
   p.on('pageerror', e => p.errs.push(e.message));
   p.on('console', m => (m.type() === 'error' || /Content.Security.Policy|Refused to/i.test(m.text())) && p.errs.push(m.text()));
@@ -549,7 +550,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
       if (w === 360) await g.screenshot({ path: path.join(OUT, `s21-${theme}-manage.png`), fullPage: true });
       await g.click('#manageList [data-channel="cooking-shorts"] .mg-edit'); await sleep(150);
       for (const btn of await g.$$('.fold-btn[aria-expanded="false"]')) await btn.click();
-      await sleep(100);
+      await sleep(350); // ▾ 회전 애니메이션(0.15초)이 끝난 뒤 검사
       await check('채널 설정(모두 펼침)');
       if (w === 360) await g.screenshot({ path: path.join(OUT, `s21-${theme}-edit.png`), fullPage: true });
       await g.click('#chEditDelete'); await sleep(150);
@@ -558,7 +559,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
       await closeModal(g);
       await g.click('#chEditCancel'); await sleep(150);
       await g.click('#nav-saved'); await sleep(100);
-      await g.click('#moveToggle'); await sleep(100);
+      await g.click('#moveToggle'); await sleep(350);
       await check('저장함(옮기기 안내)');
       rec(`화면 ${name} (${w}px, ${theme === 'light' ? '라이트' : '다크'}): 넘침·잘림·작은 버튼 없음`, issues.length === 0 && g.errs.length === 0, issues.concat(g.errs).join(' | ') || '이상 없음');
       await c7.close();

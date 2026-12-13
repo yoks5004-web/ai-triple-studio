@@ -626,7 +626,7 @@ h2.sec-title { display: block; }
   cursor: pointer; -webkit-tap-highlight-color: rgba(79, 70, 229, .15);
 }
 .fold-toggle > span:first-child, .fold-btn .fold-title { flex: 1; min-width: 0; }
-.fold-ico { flex: none; font-size: 1.1rem; color: var(--muted); transition: transform .15s; }
+.fold-ico { flex: none; display: inline-block; width: 1.2em; line-height: 1; text-align: center; font-size: 1.1rem; color: var(--muted); transition: transform .15s; }
 .fold-toggle[aria-expanded="true"] .fold-ico, .fold-btn[aria-expanded="true"] .fold-ico { transform: rotate(180deg); }
 .move-guide { padding-top: 4px; }
 .steps { margin: 8px 0; padding-left: 22px; font-size: .86rem; line-height: 1.6; }
@@ -885,3 +885,8 @@ body.modal-open { overflow: hidden; }
 .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; position: sticky; bottom: -12px; background: var(--card); padding: 8px 0 4px; }
 .modal-actions .btn { flex: 1 1 auto; min-width: 96px; }
 @media (min-width: 600px) { .modal { align-items: center; } }
+
+/* 아주 좁은 화면(Z Fold 접은 화면 등): 본문 여백이 8px이라 상단 막대도 맞춤 */
+@media (max-width: 359px) {
+  .edit-top { margin-left: -8px; margin-right: -8px; padding-left: 8px; padding-right: 8px; }
+}
