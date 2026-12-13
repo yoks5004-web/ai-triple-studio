@@ -495,7 +495,9 @@
     } else {
       blocks.push(['너는 꼼꼼한 사실 확인(팩트체크) 담당자야. 아래 내용의 사실관계를 검토해 줘.']);
     }
-    blocks.push(['[검토할 내용: ' + (s(o.label) || '직접 입력한 내용') + ']', s(o.text)]);
+    var mk = o.kind === 'script' ? '검증 대상 대본' : '검증 대상 내용';
+    var bodyLen = s(o.text).replace(/\s/g, '').length;
+    blocks.push(['[검토할 내용: ' + (s(o.label) || '직접 입력한 내용') + ']', '[' + mk + ' 시작]', s(o.text), '[' + mk + ' 끝]']);
     if (s(o.question) && s(o.question) !== s(o.text)) blocks.push(['[원래 질문 (참고)]', s(o.question)]);
     blocks.push(rulesBlock(ch));
     if (fiction) {
@@ -520,6 +522,9 @@
         '- 이 검토만으로 \'검증 완료\'라고 단정하지 마. 최종 확인은 사용자가 공식 자료로 직접 해.']);
     }
     if (s(o.extra)) blocks.push(['[추가 요청]', s(o.extra)]);
+    // 긴 질문에서도 검토할 본문을 놓치지 않게, 본문 위치와 길이를 마지막에 한 번 더 알려 줌
+    blocks.push(['[다시 확인]', '- 위 [' + mk + ' 시작]부터 [' + mk + ' 끝]까지가 검토할 본문이야. (공백 빼고 약 ' + bodyLen + '자)',
+      '- 본문이 보이지 않거나 중간에 잘려 있으면 추측해서 검토하지 말고, 먼저 \'본문이 전달되지 않았다(또는 잘렸다)\'고 알려 줘.']);
     return join(blocks);
   }
 
@@ -683,34 +688,227 @@
     return out;
   }
 
-  // ---------- 5단계: 예상 낭독 시간 (참고용 추정치) ----------
-  //  · 소리 내어 읽는 부분만 셈: 내레이션 줄이 있으면 내레이션(+오디오 드라마는 대사)만, 없으면 제목 줄·[지문]·해시태그를 뺀 전체
-  //  · 공백·문장부호를 뺀 한글·영문·숫자 글자 수 ÷ 1초에 5.5자
+  // ---------- 예상 낭독 시간 (참고용 추정치) ----------
+  //  · 소리 내어 읽는 부분만 셈: 내레이션 줄(내레이션: …)이나 '내레이션' 항목이 있으면 그것만,
+  //    없으면 제목·자막·설명란·해시태그·출처·영상 지시·제작 메모를 뺀 나머지
+  //  · 장면별 내레이션과 '내레이션 전체(통합본)'가 함께 있으면 한쪽만 셈 (두 번 세지 않음)
+  //  · 숫자·영문은 읽는 소리 길이로 셈 (2025 → 이천이십오 5음절, ETF → 약 5음절)
   var READ_CPS = 5.5;
+  var META_HEAD = /출처|썸네일|근거|등장인물$|재료|제작\s*(주의|메모|참고)|촬영|영상\s*(지시|구성)|장면별\s*영상|참고\s*자료|확인\s*필요/;
+  function cleanSpoken(t) {
+    return String(t || '').split('\n').map(function (l) {
+      return l.replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]{0,40}\)/g, ' ').replace(/(^|\s)#[^\s#]+/g, ' ');
+    }).join('\n');
+  }
+  function narrationParts(text) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var scene = [], sect = [], inNar = false, inOther = false;
+    lines.forEach(function (l) {
+      var h = headingOf(l);
+      if (h !== null) { var k = secKind(h); inNar = k === 'narration'; inOther = !!k && !inNar; return; }
+      var m = LINE_PREFIX.narration.exec(l);
+      if (inNar) { var t = m ? m[1] : l.trim(); if (t) sect.push(t); return; }
+      if (m && !inOther) scene.push(m[1]);
+    });
+    return { scene: scene.join('\n'), section: sect.join('\n') };
+  }
   function spokenText(text, fiction) {
     var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
-    var p = parseScript(text);
-    if (p.narration && !fiction) return p.narration;
+    if (!fiction) {
+      var np = narrationParts(text);
+      if (np.scene || np.section) {
+        // 둘 다 있으면 하나만: 더 긴 쪽 (보통 같은 내용이라 차이가 거의 없음)
+        var a = syllableCount(cleanSpoken(np.scene)), b = syllableCount(cleanSpoken(np.section));
+        return cleanSpoken(a >= b ? np.scene : np.section);
+      }
+    }
     var keep = [], inMeta = false;
     lines.forEach(function (l) {
       var h = headingOf(l);
-      if (h !== null) { var k = secKind(h); inMeta = k === 'title' || k === 'desc' || k === 'hashtags' || k === 'subtitles' || /출처|썸네일|근거|등장인물$|재료/.test(h); return; }
+      if (h !== null) { var k = secKind(h); inMeta = k === 'title' || k === 'desc' || k === 'hashtags' || k === 'subtitles' || META_HEAD.test(h); return; }
       if (inMeta) return;
       var t = l.trim();
       if (!t || /^\[[^\]]*\]$/.test(t) || /^(#[^\s#]+\s*)+$/.test(t) || LINE_PREFIX.subtitles.test(l)) return;
+      if (/^(?:\*\*)?(?:유튜브\s*|영상\s*|작품\s*)?제목(?:\*\*)?\s*[:：]/.test(t) || /^(?:\*\*)?(?:출처|촬영|영상|지문)(?:\*\*)?\s*[:：]/.test(t)) return;
       t = t.replace(/^\[[^\]]*\]\s*/, '');
       var m = /^[-*•]?\s*(?:\*\*)?([^:："]{1,12}?)(?:\*\*)?\s*[:：]\s*(.*)$/.exec(t);
       if (m) t = m[2];
       keep.push(t);
     });
-    return keep.join('\n');
+    return cleanSpoken(keep.join('\n'));
   }
-  function readTime(text, fiction) {
+  // cps: 1초에 읽는 음절 수 (사용자 설정, 기본 5.5)
+  function readTime(text, fiction, cps) {
+    var speed = typeof cps === 'number' && cps >= 2 && cps <= 12 ? cps : READ_CPS;
     var spoken = spokenText(text, fiction);
-    var chars = spoken.replace(/[^가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9]/g, '').length;
-    var sec = Math.round(chars / READ_CPS);
+    var chars = syllableCount(spoken);
+    var sec = Math.round(chars / speed);
     var label = sec < 60 ? '약 ' + sec + '초' : '약 ' + Math.floor(sec / 60) + '분' + (sec % 60 ? ' ' + (sec % 60) + '초' : '');
-    return { chars: chars, seconds: sec, label: label, cps: READ_CPS };
+    return { chars: chars, seconds: sec, label: label, cps: speed };
+  }
+
+  // ---------- 2.1: 제작 모드 · 단계 · AI 역할 · 기존 주제 목록 ----------
+  //  · 간편 제작(5단계) / 정밀 제작(8단계) / 자유 진행(기존 방식, 오디오 드라마 같은 장편)
+  //  · 단계는 기존 프로젝트의 5개 작업 칸(plan·research·script·title·final)을 그대로 쓰는 "안내 순서"라서
+  //    기존 프로젝트의 질문·답변·종합·검증 기록을 옮기거나 바꾸지 않는다.
+  var MODES = {
+    simple: { id: 'simple', name: '간편 제작', icon: '⚡', desc: '5단계 · 단계마다 AI 하나로 빠르게' },
+    precise: { id: 'precise', name: '정밀 제작', icon: '🔬', desc: '8단계 · 세 AI 비교·종합·교차 검증' },
+    free: { id: 'free', name: '자유 진행', icon: '🗂️', desc: '기존 방식 · 단계를 직접 골라 진행 (장편·오디오 드라마)' }
+  };
+  var ROLE_IDS = ['topic', 'research', 'script', 'check', 'title', 'final'];
+  var ROLE_NAME = { topic: '주제 추천', research: '자료 조사', script: '대본 작성', check: '사실 검증', title: '제목·썸네일', final: '최종 통합' };
+  var ROLE_DEFAULT = { topic: 'chatgpt', research: 'claude', script: 'chatgpt', check: 'claude', title: 'gemini', final: 'chatgpt' };
+  var ROLE_KEY = { topic: 'roleTopic', research: 'roleResearch', script: 'roleScript', check: 'roleCheck', title: 'roleTitle', final: 'roleFinal' };
+  var AI_IDS = ['claude', 'chatgpt', 'gemini'];
+  var MODE_BY_BUILTIN = { 'senior-policy': 'precise', 'senior-tips': 'simple', 'salary-lab': 'precise', 'cooking-shorts': 'simple', 'history-shorts': 'precise', 'audio-drama': 'free' };
+  // 채널의 기본 제작 모드: 채널 설정에서 고른 값 → 없으면 추천값
+  function recommendedMode(ch) {
+    if (!ch) return 'simple';
+    if (MODE_BY_BUILTIN[ch.builtin]) return MODE_BY_BUILTIN[ch.builtin];
+    if (MODE_BY_BUILTIN[ch.id]) return MODE_BY_BUILTIN[ch.id];
+    if (isFiction(ch)) return 'free';
+    var nm = s(ch.name).replace(/\s+/g, '');
+    if (ch.verify || /뜻밖에.*유래/.test(nm)) return 'precise';
+    return 'simple';
+  }
+  function channelMode(ch) { return ch && MODES[ch.mode] ? ch.mode : recommendedMode(ch); }
+  function roleAI(ch, role, projRoles) {
+    if (projRoles && AI_IDS.indexOf(projRoles[role]) >= 0) return projRoles[role];
+    var v = ch ? ch[ROLE_KEY[role]] : '';
+    return AI_IDS.indexOf(v) >= 0 ? v : ROLE_DEFAULT[role];
+  }
+  // kind: ask(질문→답변) · synth(답변 종합) · check(사실 검증) · final(최종 대본)
+  // ais: 'one'(역할 AI 하나, 다른 AI 추가 가능) · 'all'(세 AI)
+  var FLOW = {
+    simple: [
+      { id: 'topic', slot: 'plan', kind: 'ask', role: 'topic', ais: 'one', title: '주제 선정 및 중복 확인' },
+      { id: 'research', slot: 'research', kind: 'ask', role: 'research', ais: 'one', title: '자료 조사' },
+      { id: 'script', slot: 'script', kind: 'ask', role: 'script', ais: 'one', title: '대본 제작', sub: '제목·썸네일·설명란·해시태그 포함' },
+      { id: 'check', slot: 'script', kind: 'check', role: 'check', title: '사실 검증' },
+      { id: 'final', slot: 'final', kind: 'final', role: 'final', title: '최종 대본 저장 및 다운로드' }
+    ],
+    precise: [
+      { id: 'topic', slot: 'plan', kind: 'ask', role: 'topic', ais: 'one', title: '주제 선정 및 중복 확인' },
+      { id: 'research', slot: 'research', kind: 'ask', role: 'research', ais: 'all', title: '세 AI 자료 조사' },
+      { id: 'rsynth', slot: 'research', kind: 'synth', role: 'final', title: '자료 조사 결과 종합' },
+      { id: 'script', slot: 'script', kind: 'ask', role: 'script', ais: 'all', title: '세 AI 대본 제작' },
+      { id: 'ssynth', slot: 'script', kind: 'synth', role: 'final', title: '대본 비교 및 종합' },
+      { id: 'check', slot: 'script', kind: 'check', role: 'check', title: '교차 사실 검증' },
+      { id: 'title', slot: 'title', kind: 'ask', role: 'title', ais: 'one', title: '제목 및 썸네일 선정' },
+      { id: 'final', slot: 'final', kind: 'final', role: 'final', title: '최종 대본 저장 및 다운로드' }
+    ]
+  };
+  var CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
+  function flowStages(mode) {
+    var list = FLOW[mode];
+    if (!list) return [];
+    return list.map(function (x, i) { var o = clone(x); o.no = CIRCLED[i]; o.index = i; return o; });
+  }
+  // 단계별 종합 요청 (사용자가 매번 따로 쓰지 않아도 되게)
+  var STAGE_SYNTH = {
+    plan: ['- 기존 제작 주제와 겹치는 주제는 빼 줘.', '- 남은 주제 중 가장 좋은 새 주제 하나를 골라 이유를 적어 줘.', '- 사실 확인이 필요한 부분은 \'확인 필요\'로 표시해 줘.'],
+    research: ['- 여러 답변에서 서로 일치하는 사실을 먼저 정리해 줘.', '- 서로 다른 주장과 수치는 나란히 비교해 줘.', '- 공식 출처(정부·공공기관·원문 자료)를 우선해 줘.', '- 확인되지 않은 내용은 \'확인 필요\'로 따로 표시해 줘.'],
+    script: ['- 대본들의 장점을 모아 대본 하나로 통합해 줘.', '- 위 [채널 제작 규칙]과 고정 문구를 그대로 지켜 줘.', '- 채널의 영상 길이에 맞게 분량을 조정해 줘.', '- 확인되지 않은 사실은 대본에서 빼거나 \'확인 필요\'로 표시해 줘.', '- 통합한 대본은 \'[통합 대본 시작]\'과 \'[통합 대본 끝]\' 사이에 적어 줘.'],
+    title: ['- 제목·썸네일 후보를 클릭하고 싶은 정도와 내용의 정확성으로 비교해 줘.', '- 과장되거나 낚시성인 표현은 빼 줘.', '- 최종 제목 1개와 썸네일 문구 1개 조합을 골라 줘.']
+  };
+  function stageSynthLines(slot) { return (STAGE_SYNTH[slot] || []).slice(); }
+  // 간편 제작의 대본 단계: 제목·썸네일·설명란·해시태그를 함께
+  var SIMPLE_SCRIPT_EXTRA = ['- 대본과 함께 다음도 써 줘: 유튜브 제목 후보 3개, 썸네일 큰 글씨 문구 3개, 설명란, 해시태그.',
+    '- 항목마다 \'## 제목\', \'## 썸네일 문구\', \'## 대본\', \'## 설명란\', \'## 해시태그\'처럼 제목을 붙여 나눠 줘.'];
+  // 기존 제작 주제 목록 (중복 방지용). groups: [{ name, items: [{ title, status }] }]
+  var DUP_RULE = '기존 주제와 동일하거나 의미상 비슷한 주제를 제외한다. 제목뿐 아니라 물건, 사건, 원래 용도, 핵심 내용도 비교한다.';
+  var ST_WORD = { done: '제작 완료', doing: '제작 중', todo: '제작 예정' };
+  function existingTopicsBlock(groups, max) {
+    max = max || 300;
+    var lines = [], n = 0;
+    (groups || []).forEach(function (g) {
+      var items = (g.items || []).filter(function (t) { return t && s(t.title); });
+      if (!items.length) return;
+      lines.push('■ ' + (s(g.name) || '채널') + ' (' + items.length + '개)');
+      items.forEach(function (t) { if (n < max) { lines.push('- ' + s(t.title) + (ST_WORD[t.status] ? ' (' + ST_WORD[t.status] + ')' : '')); n++; } });
+    });
+    if (!lines.length) return [];
+    if (n >= max) lines.push('- … (목록이 길어 ' + max + '개까지만 넣었어요)');
+    return ['[이미 만든·만들 예정인 주제 목록]'].concat(lines).concat(['', '[중복 방지 규칙]', '- ' + DUP_RULE, '- 새 주제마다 목록의 어느 주제와 비슷할 수 있는지, 왜 다른지 한 줄로 적어 줘.']);
+  }
+  // 주제 하나가 기존 목록과 의미상 겹치는지 AI에 물어볼 질문
+  function buildDupCheckPrompt(ch, topic, groups) {
+    var b = existingTopicsBlock(groups);
+    if (!s(topic)) return '';
+    return join([
+      ['"' + (s(ch && ch.name) || '채널') + '" 채널에서 새로 만들려는 주제가 기존 주제와 겹치는지 검토해 줘.', '새 주제: ' + s(topic)],
+      b.length ? b : ['[이미 만든·만들 예정인 주제 목록]', '- (등록된 주제 없음)'],
+      ['[답변 방식]', '- 겹칠 수 있는 기존 주제를 모두 골라, 무엇이 같고 무엇이 다른지 적어 줘.', '- 마지막에 \'새 주제로 진행 가능 / 각도를 바꾸면 가능 / 겹침\' 중 하나로 판단해 줘.', '- 판단은 참고용이야. 최종 결정은 내가 직접 해.']
+    ]);
+  }
+  // 단계 질문 만들기: 기존 맞춤 질문(buildProjectPrompt)에 단계별 지시를 더함
+  // o: { mode, stage, topic, refs, existing: groups, extra }
+  function buildStagePrompt(ch, o) {
+    o = o || {};
+    var st = null; (FLOW[o.mode] || []).forEach(function (x) { if (x.id === o.stage) st = x; });
+    if (!ch || !st || st.kind !== 'ask') return '';
+    var extra = [];
+    if (s(o.extra)) extra.push(s(o.extra));
+    if (st.slot === 'script' && o.mode === 'simple') extra = extra.concat(SIMPLE_SCRIPT_EXTRA);
+    var topic = s(o.topic) || (st.slot === 'plan' ? '자유롭게 (채널에 맞는 새 주제를 추천해 줘)' : '');
+    var text = buildProjectPrompt(ch, { step: st.slot, topic: topic, refs: o.refs || [], extra: extra.join('\n') });
+    if (st.slot === 'plan') {
+      var b = existingTopicsBlock(o.existing);
+      text = join([[text], b.length ? b : ['[중복 방지 규칙]', '- ' + DUP_RULE]]);
+    }
+    return text;
+  }
+
+  // ---------- 예상 낭독 시간 보조 (숫자·영문은 소리 내어 읽는 길이로 셈) ----------
+  // 한자어 숫자 읽기 음절 수: 2025 → 이천이십오(5), 10 → 십(1), 3.5 → 삼점오(3)
+  function numSyllables(str) {
+    var m = /^(\d+)(?:\.(\d+))?$/.exec(str.replace(/,/g, ''));
+    if (!m) return str.length;
+    var intPart = m[1].replace(/^0+(?=\d)/, ''), n = 0;
+    if (intPart.length > 16) return intPart.length; // 아주 긴 숫자는 한 자리씩
+    if (/^0+$/.test(intPart)) n = 1;
+    else {
+      var groups = [];
+      for (var i = intPart.length; i > 0; i -= 4) groups.unshift(intPart.slice(Math.max(0, i - 4), i));
+      groups.forEach(function (g, gi) {
+        var any = false, digits = ('0000' + g).slice(-4);
+        for (var k = 0; k < 4; k++) {
+          var d = +digits[k];
+          if (!d) continue;
+          any = true;
+          if (k === 3) n += 1; else n += (d === 1 ? 1 : 2);
+        }
+        if (any && gi < groups.length - 1) n += 1; // 만·억·조
+      });
+    }
+    if (m[2]) n += 1 + m[2].length; // 점 + 소수 자리
+    return n;
+  }
+  var LETTER_SYL = { A: 2, F: 2, H: 3, I: 2, J: 2, K: 2, S: 2, V: 2, W: 3, X: 2, Y: 2 };
+  function englishSyllables(w) {
+    // 약어는 글자 이름을 읽는 길이로: ETF → 이·티·에프 (4음절)
+    if (/^[A-Z]{1,6}$/.test(w)) return w.split('').reduce(function (n, c) { return n + (LETTER_SYL[c] || 1); }, 0);
+    var v = (w.toLowerCase().match(/[aeiouy]+/g) || []).length || 1;
+    return Math.max(1, Math.round(v * 1.6));
+  }
+  // 글자를 "읽는 음절 수"로 셈
+  function syllableCount(text) {
+    var t = String(text || '');
+    var n = (t.match(/[가-힣]/g) || []).length;
+    (t.match(/\d[\d,]*(?:\.\d+)?/g) || []).forEach(function (x) { n += numSyllables(x); });
+    (t.match(/[A-Za-z]+/g) || []).forEach(function (x) { n += englishSyllables(x); });
+    n += (t.match(/%/g) || []).length * 3; // 퍼센트
+    return n;
+  }
+  // 영상 길이 문구 → 목표 초 (예: '약 50초' → 50, '40~50초' → 40~50, '약 50분' → 3000)
+  function targetSeconds(len) {
+    var t = s(len).replace(/\(.*?\)/g, '');
+    var m = /(\d+)\s*[~\-–]\s*(\d+)\s*(초|분)/.exec(t) || null;
+    if (m) { var u = m[3] === '분' ? 60 : 1; return { min: +m[1] * u, max: +m[2] * u, text: m[0].replace(/\s+/g, '') }; }
+    m = /(\d+)\s*(초|분)/.exec(t);
+    if (m) { var v = +m[1] * (m[2] === '분' ? 60 : 1); return { min: v, max: v, text: m[0].replace(/\s+/g, '') }; }
+    return null;
   }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -739,6 +937,23 @@
     finalFormatText: finalFormatText,
     parseScript: parseScript,
     readTime: readTime,
+    syllableCount: syllableCount,
+    targetSeconds: targetSeconds,
+    READ_CPS: READ_CPS,
+    MODES: MODES,
+    ROLE_IDS: ROLE_IDS.slice(),
+    ROLE_NAME: ROLE_NAME,
+    ROLE_DEFAULT: ROLE_DEFAULT,
+    ROLE_KEY: ROLE_KEY,
+    recommendedMode: recommendedMode,
+    channelMode: channelMode,
+    roleAI: roleAI,
+    flowStages: flowStages,
+    stageSynthLines: stageSynthLines,
+    existingTopicsBlock: existingTopicsBlock,
+    DUP_RULE: DUP_RULE,
+    buildDupCheckPrompt: buildDupCheckPrompt,
+    buildStagePrompt: buildStagePrompt,
     buildSynthPrompt: buildSynthPrompt,
     buildCheckPrompt: buildCheckPrompt,
     checkFocus: checkFocus,

@@ -35,7 +35,8 @@
   var SAFE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
   var PALETTE = ['#16a34a', '#2563eb', '#ca8a04', '#ea580c', '#9333ea', '#db2777', '#0891b2', '#dc2626', '#4f46e5', '#475569'];
   var CH_TEXT = ['name', 'desc', 'emoji', 'age', 'gender', 'field', 'purpose', 'format', 'formatOther', 'length', 'tone', 'structure',
-    'subtitle', 'shooting', 'media', 'mustInclude', 'forbidden', 'lastLine', 'warning', 'descRule', 'hashtagRule', 'custom', 'topicLabel', 'highlights', 'finalFormat'];
+    'subtitle', 'shooting', 'media', 'mustInclude', 'forbidden', 'lastLine', 'warning', 'descRule', 'hashtagRule', 'custom', 'topicLabel', 'highlights', 'finalFormat',
+    'mode', 'roleTopic', 'roleResearch', 'roleScript', 'roleCheck', 'roleTitle', 'roleFinal'];
   var CH_MAX = { name: 60, emoji: 8, topicLabel: 20, lastLine: 200, formatOther: 40, age: 100, field: 200, length: 200 };
 
   function clip(v, n) { v = typeof v === 'string' ? v.replace(/\r\n/g, '\n') : ''; return v.length > n ? v.slice(0, n) : v; }
@@ -50,6 +51,8 @@
     if (!CHX.FORMATS[n.format]) n.format = '';
     if (!CHX.GENDERS[n.gender]) n.gender = '';
     if (!CHX.MEDIA[n.media]) n.media = '';
+    if (!CHX.MODES[n.mode]) n.mode = '';
+    CHX.ROLE_IDS.forEach(function (r) { var k = CHX.ROLE_KEY[r]; if (AI_KEYS.indexOf(n[k]) < 0) n[k] = ''; });
     n.color = /^#[0-9a-fA-F]{6}$/.test(c.color || '') ? c.color.toLowerCase() : PALETTE[8];
     n.verify = c.verify === true;
     n.archived = c.archived === true;
@@ -216,7 +219,7 @@
   }
 
   function normalizePrefs(p) {
-    var n = { theme: 'auto', prefill: false, enabled: { claude: true, chatgpt: true, gemini: true }, view: 'stack', single: 'claude' };
+    var n = { theme: 'auto', prefill: false, enabled: { claude: true, chatgpt: true, gemini: true }, view: 'stack', single: 'claude', readCps: 0 };
     if (!p || typeof p !== 'object') return n;
     if (['auto', 'light', 'dark'].indexOf(p.theme) >= 0) n.theme = p.theme;
     n.prefill = p.prefill === true;
@@ -226,6 +229,7 @@
     }
     if (p.view === 'single') n.view = 'single';
     if (AIS[p.single]) n.single = p.single;
+    if (typeof p.readCps === 'number' && p.readCps >= 3 && p.readCps <= 9) n.readCps = p.readCps;
     return n;
   }
 
@@ -675,7 +679,7 @@
       copied = legacyCopy(q);
       if (!copied && navigator.clipboard && window.isSecureContext) {
         // 대체: 비동기 API 호출을 창 열기 전에 시작
-        navigator.clipboard.writeText(q).catch(function () {});
+        navigator.clipboard.writeText(q).catch(function () { showManualCopy(q, '질문'); });
         copied = true;
       }
     }
@@ -685,6 +689,7 @@
 
     toast(q ? (copied ? '📋 질문 복사 완료 → ' + ai.name + '에 붙여넣기 하세요' : '복사에 실패했습니다. 질문을 직접 복사하세요.')
             : ai.name + '을(를) 엽니다. 질문을 먼저 쓰면 자동 복사됩니다.');
+    if (q && !copied) setTimeout(function () { showManualCopy(q, '질문'); }, 0);
 
     // ③ 클릭 이벤트 안에서 바로 창을 연다 (팝업 차단 방지)
     //    ('noopener' 옵션을 주면 반환값이 항상 null 이라 직접 opener 를 끊는다)
@@ -1236,6 +1241,7 @@
     var topic = $('#chTopic').value.trim();
     // 지금 저장된 채널 설정으로 기본 질문을 만듦 (설정을 고치면 바로 반영)
     var text = CHX.buildPrompt(c, taskId, topic);
+    if (taskId === 'idea') text = withExistingTopics(text, chId, false);
 
     if (state.project) writeDraft(); // 프로젝트 작업은 프로젝트에 남음
     var had = hasContent(state) && !state.project;
@@ -1588,6 +1594,7 @@
   // =========================================================
   var OPT_FORMAT = [['', '지정 안 함'], ['shorts', '쇼츠'], ['long', '롱폼'], ['audio', '오디오 드라마'], ['other', '기타 (직접 입력)']];
   var OPT_GENDER = [['', '지정 안 함'], ['all', '성별 무관'], ['female', '여성 중심'], ['male', '남성 중심']];
+  var OPT_MODE = [['', '추천값 따르기'], ['simple', '⚡ 간편 제작 (5단계)'], ['precise', '🔬 정밀 제작 (8단계)'], ['free', '🗂️ 자유 진행 (기존 방식·장편)']];
   var OPT_MEDIA = [['', '지정 안 함'], ['both', '이미지·영상 모두 제작'], ['image', '이미지만 제작'], ['video', '영상만 제작'], ['none', '제작 안 함 (음성·글 중심)']];
   var EMOJIS = ['📺', '🎬', '🎙️', '📚', '💡', '🏥', '💪', '🌿', '✈️', '🐶', '🎮', '🎵'];
   // 화면에 보일 설정 항목 (필수는 채널 이름 하나뿐)
@@ -1634,6 +1641,13 @@
       { k: 'descRule', label: '설명란 작성 규칙', type: 'lines', ph: '예) 첫 줄에 핵심 요약, 출처 표기' },
       { k: 'hashtagRule', label: '해시태그 작성 규칙', type: 'lines', ph: '예) 5개 이내, #쇼츠 포함' }
     ] },
+    { id: 'flow', title: '제작 방식·AI 역할', fields: [
+      { k: 'mode', label: '기본 제작 모드', type: 'select', opts: OPT_MODE,
+        hint: '새 프로젝트를 만들 때 처음 골라져 있는 모드예요. 프로젝트마다 바꿀 수 있어요. 비워 두면 추천값(정책·경제·역사 = 정밀, 생활꿀팁·요리 = 간편, 오디오 드라마 = 자유 진행, 새 채널은 사실 검증 필수면 정밀).' }
+    ].concat(CHX.ROLE_IDS.map(function (r) {
+      return { k: CHX.ROLE_KEY[r], label: CHX.ROLE_NAME[r] + ' AI', type: 'select', opts: [['', '추천값 (' + AIS[CHX.ROLE_DEFAULT[r]].name + ')']].concat(AI_KEYS.map(function (k) { return [k, AIS[k].name]; })),
+        hint: r === 'final' ? '추천값일 뿐이에요. 대본 작성 AI와 사실 검증 AI를 다르게 두면 서로의 실수를 찾기 좋아요. 앱이 AI 답변을 가져오지는 않아요. 답변은 직접 붙여넣어요.' : '' };
+    })) },
     { id: 'custom', title: '기타 제작 규칙', fields: [
       { k: 'custom', label: '사용자 지정 제작 규칙', type: 'lines', ph: '한 줄에 하나씩', hint: '작업 4가지 질문 모두에 들어가요.' }
     ] },
@@ -2565,6 +2579,8 @@
     tpStore = normTopicStore(next);
     return true;
   }
+  // 아직 제작 완료가 아닌 주제 (읽기만 함)
+  function openTopicsOf(ch) { return topicsOf(ch).filter(function (t) { return t.status !== 'done'; }); }
   function topicsOf(ch) { return tpStore.byCh[ch] || []; }
   function findTopic(ch, id) { return topicsOf(ch).find(function (t) { return t.id === id; }) || null; }
   function curTopic(ch) { return findTopic(ch, tpStore.cur[ch]); }
@@ -3014,6 +3030,7 @@
     n.unpick = normUnpick(x.unpick);
     n.fnPick = Array.isArray(x.fnPick) ? x.fnPick.filter(function (v) { return typeof v === 'string' && /^[a-z]{2,10}$/.test(v); }).slice(0, 20) : [];
     n.fnExtra = clip(x.fnExtra, 3000);
+    n.ansAt = {}; AI_KEYS.forEach(function (k) { n.ansAt[k] = toTime(x.ansAt && x.ansAt[k]); });
     return n;
   }
   function normProject(p) {
@@ -3031,6 +3048,13 @@
     n.updatedAt = toTime(p.updatedAt) || n.createdAt;
     n.steps = {};
     STEP_IDS.forEach(function (id) { n.steps[id] = normSlot(p.steps && p.steps[id]); });
+    // 2.1: 제작 모드(간편·정밀·자유)와 안내 단계. 없으면 기존 방식 그대로 (기존 프로젝트 호환)
+    n.mode = CHX.MODES[p.mode] ? p.mode : '';
+    n.stage = typeof p.stage === 'string' && /^[a-z]{2,12}$/.test(p.stage) ? p.stage : '';
+    n.roles = {};
+    if (p.roles && typeof p.roles === 'object') CHX.ROLE_IDS.forEach(function (r) { if (AI_KEYS.indexOf(p.roles[r]) >= 0) n.roles[r] = p.roles[r]; });
+    n.txtAt = toTime(p.txtAt);
+    n.dupOther = p.dupOther === true;
     return n;
   }
   function normPrompt(u) {
@@ -3107,6 +3131,7 @@
       var x = st.list.find(function (k) { return k.id === state.project; });
       if (!x) return false;
       var sl = x.steps[stepId];
+      AI_KEYS.forEach(function (k) { if ((sl.answers[k] || '') !== (state.answers[k] || '')) sl.ansAt[k] = (state.answers[k] || '').trim() ? Date.now() : 0; });
       sl.question = state.question; sl.answers = { claude: state.answers.claude, chatgpt: state.answers.chatgpt, gemini: state.answers.gemini };
       sl.best = state.best; sl.memo = state.memo; sl.updatedAt = Date.now();
       sl.notes = normNotes(state.notes); sl.unpick = normUnpick(state.unpick);
@@ -3315,7 +3340,10 @@
     chSel.value = chId;
     var tpSel = el('select', 'text-input'); tpSel.id = 'npTopic';
     var tpIn = el('input', 'text-input'); tpIn.id = 'npTopicText'; tpIn.type = 'text'; tpIn.maxLength = 200; tpIn.placeholder = '주제를 직접 입력 (선택)';
-    var nmIn = el('input', 'text-input'); nmIn.id = 'npName'; nmIn.type = 'text'; nmIn.maxLength = 80; nmIn.placeholder = '비워 두면 주제로 이름을 지어요';
+    var nmIn = el('input', 'text-input'); nmIn.id = 'npName'; nmIn.type = 'text'; nmIn.maxLength = 80; nmIn.placeholder = '비워 두면 ‘채널 이름 · 주제’로 지어요';
+    var mdSel = el('select', 'text-input'); mdSel.id = 'npMode';
+    Object.keys(CHX.MODES).forEach(function (k) { var m = CHX.MODES[k]; var o = el('option', null, m.icon + ' ' + m.name + ' — ' + m.desc); o.value = k; mdSel.appendChild(o); });
+    function syncMode() { var c = findCh(chSel.value); mdSel.value = CHX.channelMode(c); }
     var note = el('p', 'hint small');
     function fillTopics() {
       tpSel.innerHTML = '';
@@ -3329,27 +3357,24 @@
       var same = tpSel.value && tpSel.value !== '__custom' ? PJ.data.list.filter(function (p) { return p.channel === chSel.value && p.topicId === tpSel.value; }).length : 0;
       note.textContent = same ? 'ℹ️ 이 주제로 만든 프로젝트가 이미 ' + same + '개 있어요. 그래도 새로 만들 수 있어요.' : '';
     }
-    chSel.addEventListener('change', fillTopics);
+    chSel.addEventListener('change', function () { fillTopics(); syncMode(); });
     tpSel.addEventListener('change', syncTopic);
-    fillTopics();
+    fillTopics(); syncMode();
     if (topicId && findTopic(chId, topicId)) { tpSel.value = topicId; syncTopic(); }
     function lab(t, f) { var l = el('label', 'field-label', t); l.htmlFor = f; return l; }
-    showModal({ title: '📁 새 프로젝트', body: [lab('채널', 'npChannel'), chSel, lab('주제', 'npTopic'), tpSel, tpIn, note, lab('프로젝트 이름', 'npName'), nmIn,
-      el('p', 'hint small', '①주제 기획부터 ⑤최종 대본 보관까지 단계별 질문·답변을 따로 저장해요. 주제의 제작 완료 상태는 바뀌지 않아요.')],
+    showModal({ title: '📁 새 프로젝트', body: [lab('채널', 'npChannel'), chSel, lab('주제', 'npTopic'), tpSel, tpIn, note, lab('제작 모드', 'npMode'), mdSel, lab('프로젝트 이름', 'npName'), nmIn,
+      el('p', 'hint small', '간편·정밀 제작은 화면의 ‘지금 할 일’ 안내를 따라 단계별로 진행해요. 단계별 질문·답변은 따로 저장되고, 주제의 제작 완료 상태는 바뀌지 않아요.')],
       actions: [
         { id: 'npCreate', label: '만들기', cls: 'btn primary', onClick: function () {
           var ch = findCh(chSel.value);
           if (!ch) { toast('채널을 고르세요.'); return false; }
           var t = tpSel.value && tpSel.value !== '__custom' ? findTopic(ch.id, tpSel.value) : null;
           var title = t ? t.title : (tpSel.value === '__custom' ? tpIn.value.replace(/\s+/g, ' ').trim().slice(0, 200) : '');
-          var name = nmIn.value.replace(/\s+/g, ' ').trim().slice(0, 80) || title || (ch.name + ' 프로젝트 ' + formatDate(Date.now()).slice(5, 10));
-          var now = Date.now(), id = newProjId();
-          var proj = normProject({ id: id, name: name, channel: ch.id, channelName: ch.name, channelEmoji: ch.emoji, topicId: t ? t.id : '', topicTitle: title,
-            rules: CHX.ruleChips(ch).join('\n'), step: 'plan', createdAt: now, updatedAt: now });
-          var ok = PJ.mutate(function (st) { st.list.push(proj); });
-          if (!ok) { toast('저장하지 못했어요. 저장 공간을 확인하세요.'); return; }
-          toast('📁 ‘' + name + '’ 프로젝트를 만들었어요.');
-          setTimeout(function () { openProject(id, 'plan'); }, 0);
+          var name = nmIn.value.replace(/\s+/g, ' ').trim().slice(0, 80) || autoProjectName(ch, title);
+          var same = t ? sameTopicProjects(ch.id, t.id) : [];
+          function create() { createProject(ch, t, title, name, mdSel.value); }
+          if (same.length) { setTimeout(function () { askSameTopic(same, create); }, 0); return; }
+          create();
         } },
         { id: 'npCancel', label: '취소', cls: 'btn ghost' }
       ] });
@@ -3385,7 +3410,7 @@
       b.appendChild(el('span', 'step-no', x.no));
       b.appendChild(el('span', 'step-title', x.title));
       b.appendChild(el('span', 'step-mark', slotAnswers(sl) || sl.finalText.trim() ? '✓' : ''));
-      b.addEventListener('click', function () { if (bindProjectStep(p.id, x.id)) { projComposerFor = null; renderProject(); } });
+      b.addEventListener('click', function () { if (bindProjectStep(p.id, x.id)) { projComposerFor = null; if (typeof flow === 'object') flow.key = ''; renderProject(); } });
       nav.appendChild(b);
     });
     // 지금 단계 요약 (작성 중 내용이 곧 이 단계 내용)
@@ -3399,6 +3424,7 @@
     $('#pjFinalBox').classList.toggle('hidden', !isFinal);
     if (isFinal) renderFinalStep(p, ci); else finSave();
     renderComposer(p, stepId, ci);
+    renderFlow();
   }
 
   // ---- 맞춤 질문 만들기 ----
@@ -3523,6 +3549,7 @@
   $('#projBarAsk').addEventListener('click', goProjBar);
   $('#projBarCmp').addEventListener('click', goProjBar);
   function renderProjBars() {
+    if (typeof renderFlowMini === 'function') renderFlowMini();
     var p = state.project ? findProject(state.project) : null;
     ['#projBarAsk', '#projBarCmp'].forEach(function (sel) {
       var b = $(sel);
@@ -3642,6 +3669,7 @@
   var KEY_REVIEW = 'ats.review.v1';
   var SRC_ST = { unchecked: '미확인', needs: '확인 필요', verified: '출처 확인 완료', fix: '수정 필요' };
   var SRC_ST_IDS = ['unchecked', 'needs', 'verified', 'fix'];
+  var SRC_TYPE = { official: '공식 기관·정부', law: '법령·공문', news: '언론 보도', paper: '논문·연구', dict: '백과·사전', blog: '블로그·개인', other: '기타' };
   var RV_AI = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', other: '기타' };
   var SCOPE_RE = /^(p:[a-z0-9][a-z0-9-]{0,47}:(plan|research|script|title|final)|q:[a-z0-9][a-z0-9-]{0,47})$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -3659,6 +3687,7 @@
       n.published = DATE_RE.test(String(x.published || '')) ? String(x.published) : '';
       n.checkedAt = DATE_RE.test(String(x.checkedAt || '')) ? String(x.checkedAt) : '';
       n.content = clip(x.content, 20000);
+      n.stype = SRC_TYPE[x.stype] ? x.stype : '';
       Object.assign(n, { status: SRC_ST_IDS.indexOf(x.status) >= 0 ? x.status : 'unchecked' }); // 상태는 저장된 값 그대로 (자동으로 확인 완료로 바꾸지 않음)
       if (!(n.claim.trim() || n.title.trim() || n.url)) return null;
       return n;
@@ -3859,7 +3888,16 @@
     var out = [];
     if ((state.question || '').trim()) out.push({ id: 'question', label: '원래 질문', text: state.question });
     enabledKeys().forEach(function (k) { if ((state.answers[k] || '').trim()) out.push({ id: 'ans-' + k, label: AIS[k].name + ' 답변', text: state.answers[k] }); });
-    rvList('synth').forEach(function (r) { out.push({ id: 'synth-' + r.id, label: '종합 결과: ' + synthTitle(r.mode, r.refs.length) + ' (' + formatDate(r.createdAt) + ')', text: r.answer }); });
+    rvList('synth').forEach(function (r) { out.push({ id: 'synth-' + r.id, label: '종합 결과: ' + synthTitle(r.mode, r.refs.length) + ' (' + formatDate(r.createdAt) + ')', text: r.answer, at: r.updatedAt, kind: state.step === 'script' ? 'script' : '' }); });
+    // 프로젝트: 다른 단계의 종합 결과와 최종 대본도 검증 대상으로 (예: ③단계에서 만든 통합 대본을 다른 단계에서 검증)
+    var p = state.project ? findProject(state.project) : null;
+    if (p) {
+      STEP_IDS.forEach(function (sid) {
+        if (sid === state.step) return;
+        rvList('synth', 'p:' + p.id + ':' + sid).forEach(function (r) { out.push({ id: 'synth-' + r.id, label: stepLabel(sid) + ' 종합 결과 (' + formatDate(r.createdAt) + ')', text: r.answer, at: r.updatedAt, kind: sid === 'script' || sid === 'final' ? 'script' : '' }); });
+      });
+      if (p.steps.final.finalText.trim()) out.push({ id: 'final-text', label: '📜 최종 대본 (' + formatDate(p.steps.final.updatedAt || p.updatedAt) + ')', text: p.steps.final.finalText, at: p.steps.final.updatedAt, kind: 'script' });
+    }
     out.push({ id: 'custom', label: '직접 입력', text: '' });
     return out;
   }
@@ -3869,6 +3907,7 @@
     checkTargets().forEach(function (t) { var o = el('option', null, t.label); o.value = t.id; sel.appendChild(o); });
     if ($('option[value="' + keep + '"]', sel)) sel.value = keep;
     $('#ckCustom').classList.toggle('hidden', sel.value !== 'custom');
+    renderCkTargetInfo();
     var list = rvList('check'), ul = $('#ckList'); ul.innerHTML = '';
     list.forEach(function (r, i) {
       ul.appendChild(rvItem(r, '#' + (list.length - i) + ' ' + (r.targetLabel || '검증 결과'),
@@ -3879,14 +3918,31 @@
     $('#ckCount').textContent = list.length + '개';
     $('#ckListEmpty').classList.toggle('hidden', list.length > 0);
   }
-  $('#ckTarget').addEventListener('change', function () { $('#ckCustom').classList.toggle('hidden', this.value !== 'custom'); });
+  function ckTargetNow() { return checkTargets().find(function (x) { return x.id === $('#ckTarget').value; }) || null; }
+  function renderCkTargetInfo() {
+    var t = ckTargetNow(), box = $('#ckTargetInfo');
+    if (!t || t.id === 'custom') { box.textContent = ''; box.classList.add('hidden'); return; }
+    box.textContent = t.text.trim() ? '검증 대상: ' + t.label + ' · 본문 ' + countText(t.text) + (t.at ? ' · 저장 ' + formatDate(t.at) : '') : '⚠️ 검증 대상 본문이 비어 있어요. 다른 대상을 고르세요.';
+    box.classList.remove('hidden');
+  }
+  $('#ckTarget').addEventListener('change', function () {
+    $('#ckCustom').classList.toggle('hidden', this.value !== 'custom');
+    // 대상을 바꾸면 이전에 만든 질문은 맞지 않으므로 지움 (오래된 질문이 복사되는 것 막기)
+    if (!ck.id && $('#ckPrompt').value) { $('#ckPrompt').value = ''; $('#ckPreviewBox').classList.add('hidden'); ck.built = false; toast('검증 대상이 바뀌어 질문을 다시 만들어야 해요.'); }
+    renderCkTargetInfo();
+  });
+  $('#ckCopyTarget').addEventListener('click', function () {
+    var t = ckTargetNow(); var text = t ? (t.id === 'custom' ? $('#ckCustom').value : t.text) : '';
+    if (!text.trim()) { toast('검증 대상 본문이 비어 있어요.'); return; }
+    copyText(text).then(function (ok) { if (ok) toast('📋 검증 대상 본문만 복사했어요 (' + countText(text) + ')'); else showManualCopy(text, '검증 대상 본문'); });
+  });
   $('#ckBuild').addEventListener('click', function () {
     var t = checkTargets().find(function (x) { return x.id === $('#ckTarget').value; });
     if (!t) return;
     var text = t.id === 'custom' ? $('#ckCustom').value : t.text;
-    if (!text.trim()) { toast(t.id === 'custom' ? '검증할 내용을 입력하세요.' : '검증할 내용이 비어 있어요.'); return; }
-    var prompt = CHX.buildCheckPrompt(rvChannel(), { label: t.label, text: text, question: t.id === 'question' ? '' : state.question, extra: $('#ckExtra').value });
-    ck = { id: null, openedAt: 0, target: t.id.replace(/^synth-.*/, 'synth'), label: t.label, text: text, question: state.question, built: true };
+    if (!text.trim()) { toast(t.id === 'custom' ? '검증할 내용을 입력하세요.' : '검증할 내용이 비어 있어요. 질문을 만들지 않았어요.'); return; }
+    var prompt = CHX.buildCheckPrompt(rvChannel(), { label: t.label, text: text, kind: t.kind || '', question: t.id === 'question' || t.id === 'final-text' || /^synth-/.test(t.id) && t.kind === 'script' ? '' : state.question, extra: $('#ckExtra').value });
+    ck = { id: null, openedAt: 0, target: t.id.replace(/^synth-.*/, 'synth').replace('final-text', 'final'), label: t.label, text: text, question: state.question, built: true };
     $('#ckEditing').classList.add('hidden'); $('#ckAnswer').value = ''; $('#ckMemo').value = '';
     $('#ckPrompt').value = prompt; $('#ckPromptCount').textContent = countText(prompt);
     $('#ckPreviewBox').classList.remove('hidden');
@@ -3906,7 +3962,7 @@
     if (!answer.trim()) { toast('AI에서 받은 검증 결과를 붙여넣으세요.'); return; }
     if (!ck.built && !ck.id) {
       var t = checkTargets().find(function (x) { return x.id === $('#ckTarget').value; }) || { id: 'custom', label: '직접 입력', text: '' };
-      ck.target = t.id.replace(/^synth-.*/, 'synth'); ck.label = t.label; ck.text = t.id === 'custom' ? $('#ckCustom').value : t.text; ck.question = state.question;
+      ck.target = t.id.replace(/^synth-.*/, 'synth').replace('final-text', 'final'); ck.label = t.label; ck.text = t.id === 'custom' ? $('#ckCustom').value : t.text; ck.question = state.question;
     }
     ensureRid();
     var id = saveRv(ck, Object.assign({ kind: 'check', scope: rvScope(), ai: $('#ckAi').value, target: ck.target, targetLabel: ck.label, targetText: ck.text,
@@ -3938,7 +3994,7 @@
       head.appendChild(el('span', 'src-st st-' + r.status, SRC_ST[r.status]));
       head.appendChild(el('b', 'rv-title', r.claim.trim() || r.title.trim() || '(주장 없음)'));
       li.appendChild(head);
-      var info = [r.title.trim() ? '자료: ' + r.title.trim() : '', r.org.trim() ? '기관: ' + r.org.trim() : '', r.published ? '발표 ' + r.published : '', r.checkedAt ? '확인 ' + r.checkedAt : ''].filter(Boolean).join(' · ');
+      var info = [r.title.trim() ? '자료: ' + r.title.trim() : '', r.stype ? '유형: ' + SRC_TYPE[r.stype] : '', r.org.trim() ? '기관: ' + r.org.trim() : '', r.published ? '발표 ' + r.published : '', r.checkedAt ? '확인 ' + r.checkedAt : ''].filter(Boolean).join(' · ');
       if (info) li.appendChild(el('span', 'rv-meta', info));
       if (r.url) {
         var u = safeUrl(r.url);
@@ -3972,9 +4028,13 @@
       body.push(inp); f[key] = inp;
     }
     field('claim', '확인할 주장', 'area', r && r.claim, { maxlength: '2000', placeholder: '예) 기초연금은 만 65세 이상이 받을 수 있다' });
-    field('title', '자료 제목', 'text', r && r.title, { maxlength: '300' });
+    field('title', '출처 이름 (자료 제목)', 'text', r && r.title, { maxlength: '300' });
     field('org', '출처 기관', 'text', r && r.org, { maxlength: '200', placeholder: '예) 보건복지부' });
     field('url', '출처 URL', 'url', r && r.url, { maxlength: '2000', placeholder: 'https://', inputmode: 'url' });
+    var tl = el('label', 'field-label', '출처 유형'); tl.htmlFor = 'src-stype'; body.push(tl);
+    var tsel = el('select', 'text-input'); tsel.id = 'src-stype';
+    [['', '지정 안 함']].concat(Object.keys(SRC_TYPE).map(function (k) { return [k, SRC_TYPE[k]]; })).forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; tsel.appendChild(op); });
+    tsel.value = r && r.stype || ''; body.push(tsel); f.stype = tsel;
     field('published', '자료 발표 날짜', 'date', r && r.published);
     field('checkedAt', '확인 날짜', 'date', r && r.checkedAt);
     field('content', '검증 내용', 'area', r && r.content, { maxlength: '20000', placeholder: '자료에서 직접 확인한 내용' });
@@ -4000,7 +4060,7 @@
           if (!v.checkedAt) v.checkedAt = todayStr();
         }
         ensureRid();
-        var rec = Object.assign({ kind: 'source', scope: r ? r.scope : rvScope(), claim: v.claim, title: v.title, org: v.org, url: v.url, published: v.published, checkedAt: v.checkedAt, content: v.content, memo: v.memo, status: status }, r ? { projectName: r.projectName, channel: r.channel } : rvMeta());
+        var rec = Object.assign({ kind: 'source', scope: r ? r.scope : rvScope(), claim: v.claim, title: v.title, org: v.org, url: v.url, stype: v.stype, published: v.published, checkedAt: v.checkedAt, content: v.content, memo: v.memo, status: status }, r ? { projectName: r.projectName, channel: r.channel } : rvMeta());
         var saved = saveRv(edit, rec);
         if (!saved) return false;
         toast('💾 출처를 저장했어요. (상태: ' + SRC_ST[status] + ')');
@@ -4107,8 +4167,16 @@
     $('#pjFinalCount').textContent = countText(v);
     var p = finProject(), ci = p ? projChannelInfo(p) : null;
     var fiction = !!(ci && ci.ch && CHX.isFiction(ci.ch)) || (p && p.channel === 'audio-drama');
-    var rt = CHX.readTime(v, fiction);
-    $('#pjFinalTime').textContent = v.trim() ? '⏱️ 예상 낭독 시간 ' + rt.label + ' · 참고용 추정치예요. (소리 내어 읽는 부분의 한글·영문·숫자 ' + rt.chars.toLocaleString('ko-KR') + '자를 1초에 5.5자로 계산)' : '';
+    var rt = CHX.readTime(v, fiction, prefs.readCps || CHX.READ_CPS);
+    var tg = finTarget(p, ci);
+    var gap = '';
+    if (v.trim() && tg) {
+      if (rt.seconds > tg.max * 1.2) gap = ' ⚠️ 목표(' + tg.text + ')보다 많이 길어요. 내레이션을 줄여 보세요.';
+      else if (rt.seconds < tg.min * 0.8) gap = ' ⚠️ 목표(' + tg.text + ')보다 많이 짧아요.';
+      else gap = ' ✅ 목표(' + tg.text + ') 범위에 가까워요.';
+    }
+    $('#pjFinalTime').textContent = v.trim() ? '⏱️ 예상 낭독 시간 ' + rt.label + ' · 실제 음성 재생 시간이 아닌 참고용 추정치예요. (내레이션 등 소리 내어 읽는 부분 약 ' + rt.chars.toLocaleString('ko-KR') + '음절 ÷ 1초에 ' + rt.cps + '음절, 제목·자막·영상 지시·설명란·해시태그·출처 제외)' + gap : '';
+    finGuard(v);
     var parts = CHX.parseScript(v), any = false;
     $$('#fnParts [data-part]').forEach(function (b) { var on = !!parts[b.dataset.part]; any = any || on; b.classList.toggle('hidden', !on); });
     var note = $('#fnPartsNote');
@@ -4185,6 +4253,8 @@
     finSave();
     var name = txtName(p);
     downloadText(v, name);
+    PJ.mutate(function (st) { var x = st.list.find(function (k) { return k.id === p.id; }); if (!x) return false; x.txtAt = Date.now(); });
+    if (typeof renderFlow === 'function') renderFlow();
     var msg = '⬇️ ‘' + name + '’ 파일을 받았어요. (내 파일 > 다운로드 · UTF-8) 네이버 앱에서 받기가 안 되면 ‘전체 복사’를 쓰거나 삼성 인터넷·크롬에서 여세요.';
     toast('⬇️ TXT 파일을 받았어요.');
     finStatus('ok', msg);
@@ -4431,6 +4501,957 @@
   function renderRecordsCard() {
     var n = RV.data.list.length + SV.data.list.length;
     $('#recordsInfo').textContent = n ? '종합·검증·출처 ' + RV.data.list.length + '개 · 최종 대본 이전 버전 ' + SV.data.list.length + '개' : '아직 보관된 기록이 없어요.';
+  }
+
+  // ---------- 2.1: 제작 안내 (간편 제작 · 정밀 제작) ----------
+  //  · 프로젝트 화면 안에서 ‘지금 할 일’을 따라 주제 선정부터 최종 대본 다운로드까지 진행
+  //  · 저장은 기존 그대로: 질문·답변 = 프로젝트의 단계 칸, 종합·검증·출처 = ats.review.v1, 최종 대본 = 단계 ⑤ 칸
+  //  · 앱은 AI에 직접 접속하지 않음. 질문 복사 → AI 열기 → 사용자가 답변을 붙여넣음
+  function projMode(p) { return p && (p.mode === 'simple' || p.mode === 'precise') ? p.mode : ''; }
+  function stagesOf(p) { return CHX.flowStages(projMode(p)); }
+  function stageOf(p) {
+    var list = stagesOf(p);
+    if (!list.length) return null;
+    var st = list.find(function (x) { return x.id === p.stage && x.slot === p.step; });
+    if (!st) st = list.find(function (x) { return x.slot === p.step && x.kind !== 'check' && x.kind !== 'synth'; }) || list.find(function (x) { return x.slot === p.step; }) || list[0];
+    return st;
+  }
+  function projRoleAI(p, role) { var ci = projChannelInfo(p); return CHX.roleAI(ci.ch || null, role, p.roles); }
+  function setProj(pid, fn) { return PJ.mutate(function (st) { var x = st.list.find(function (k) { return k.id === pid; }); if (!x) return false; return fn(x); }); }
+
+  // ---- 기존 제작 주제 목록 (중복 방지) ----
+  function topicGroups(chId, others) {
+    var c = findCh(chId), g = [{ name: c ? c.name : '이 채널', items: topicsOf(chId) }];
+    if (others) Object.keys(tpStore.byCh).forEach(function (id) {
+      if (id === chId || !topicsOf(id).length) return;
+      var ci = channelInfo(id); g.push({ name: (ci && ci.name) || '다른 채널', items: topicsOf(id) });
+    });
+    return g;
+  }
+  function topicCount(groups) { return groups.reduce(function (n, g) { return n + g.items.length; }, 0); }
+  function withExistingTopics(text, chId, others) {
+    var g = topicGroups(chId, others);
+    if (!topicCount(g)) return text;
+    return text + '\n\n' + CHX.existingTopicsBlock(g).join('\n');
+  }
+
+  // ---- 새 프로젝트 만들기 도우미 ----
+  function autoProjectName(ch, title) {
+    var nm = (ch && ch.name) || '프로젝트';
+    return (title ? nm + ' · ' + title : nm + ' 프로젝트 ' + formatDate(Date.now()).slice(5, 10)).slice(0, 80);
+  }
+  function sameTopicProjects(chId, topicId) {
+    if (!topicId) return [];
+    return PJ.data.list.filter(function (p) { return p.channel === chId && p.topicId === topicId; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+  }
+  function askSameTopic(list, create) {
+    var box = el('div', 'recent-list');
+    list.slice(0, 5).forEach(function (p) {
+      box.appendChild(projItemButton(p, function () { closeModal(true); openProject(p.id); }));
+    });
+    showModal({ title: 'ℹ️ 이 주제로 만든 프로젝트가 이미 있어요', body: [el('p', null, '새로 만들기 전에 기존 프로젝트를 확인하세요. 눌러서 이어서 작업할 수 있어요.'), box],
+      actions: [{ id: 'sameNew', label: '그래도 새로 만들기', cls: 'btn', onClick: function () { setTimeout(create, 0); } }, { id: 'sameCancel', label: '취소', cls: 'btn ghost' }] });
+  }
+  function createProject(ch, t, title, name, mode) {
+    var now = Date.now(), id = newProjId();
+    var proj = normProject({ id: id, name: name || autoProjectName(ch, title), channel: ch.id, channelName: ch.name, channelEmoji: ch.emoji, topicId: t ? t.id : '', topicTitle: title || '',
+      rules: CHX.ruleChips(ch).join('\n'), step: 'plan', mode: CHX.MODES[mode] ? mode : '', stage: '', createdAt: now, updatedAt: now });
+    var ok = PJ.mutate(function (st) { st.list.push(proj); });
+    if (!ok) { toast('저장하지 못했어요. 저장 공간을 확인하세요.'); return null; }
+    toast('📁 ‘' + proj.name + '’ 프로젝트를 만들었어요.');
+    setTimeout(function () { openProject(id, 'plan'); }, 0);
+    return id;
+  }
+  // 주제 등록 후 바로 제작 시작 (채널의 기본 제작 모드로 프로젝트를 만들어 엶)
+  function startTopicProject(chId, topicId) {
+    var ch = findCh(chId), t = findTopic(chId, topicId);
+    if (!ch || !t) return;
+    var same = sameTopicProjects(chId, topicId);
+    function create() { createProject(ch, t, t.title, autoProjectName(ch, t.title), CHX.channelMode(ch)); }
+    if (same.length) askSameTopic(same, create); else create();
+  }
+
+  // ---- 복사가 막혔을 때: 직접 복사 안내 ----
+  function showManualCopy(text, what) {
+    var ta = el('textarea', 'text-input manual-copy'); ta.id = 'manualCopyText'; ta.rows = 8; ta.readOnly = true; ta.value = text;
+    showModal({ title: '📋 ' + (what || '내용') + '을 직접 복사해 주세요',
+      body: [el('p', null, '이 브라우저에서 자동 복사가 막혔어요. 아래 칸을 길게 눌러 ‘전체 선택’ → ‘복사’를 누른 뒤 AI 입력칸에 붙여넣으세요.'), ta,
+        el('p', 'hint small', '글자 수: ' + countText(text) + ' · 네이버 앱처럼 앱 안의 브라우저에서 자주 생겨요. 크롬·삼성 인터넷에서는 대부분 자동으로 복사돼요.')],
+      actions: [{ id: 'manualSelect', label: '전체 선택', cls: 'btn primary', onClick: function () { try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch (e) { /* 무시 */ } return false; } },
+        { id: 'manualClose', label: '닫기', cls: 'btn ghost' }] });
+  }
+  function copyOrManual(text, what) {
+    return copyText(text).then(function (ok) { if (ok) toast('📋 ' + what + '을 복사했어요 (' + countText(text) + ')'); else showManualCopy(text, what); return ok; });
+  }
+
+  // ---- 인터넷 주소 찾기 → 출처 후보 ----
+  var TRACK_RE = /^(utm_[a-z0-9_]+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|igshid|mc_cid|mc_eid|yclid|_hsenc|_hsmi|ref_src)$/i;
+  function cleanUrl(u) {
+    u = String(u || '').replace(/[.,;:!?。，、」』'"]+$/, '');
+    while (/\)$/.test(u) && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length) u = u.slice(0, -1);
+    u = u.replace(/[.,;:!?]+$/, '');
+    if (!safeUrl(u)) return '';
+    try {
+      var x = new URL(u), drop = [];
+      x.searchParams.forEach(function (v, k) { if (TRACK_RE.test(k)) drop.push(k); });
+      if (!drop.length) return u; // 추적용 값이 없으면 원래 주소 그대로 (주소가 바뀌지 않게)
+      drop.forEach(function (k) { x.searchParams.delete(k); });
+      return x.toString();
+    } catch (e) { return u; }
+  }
+  function urlKey(u) {
+    try { var x = new URL(u); return (x.host.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + x.search + x.hash).toLowerCase(); } catch (e) { return u.toLowerCase(); }
+  }
+  function extractUrls(text) {
+    var out = [], seen = {};
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var m, re = /https?:\/\/[^\s<>"'`「」『』\[\]{}가-힣，。]+/g;
+      while ((m = re.exec(line))) {
+        var u = cleanUrl(m[0]); if (!u) continue;
+        var key = urlKey(u); if (seen[key]) continue; seen[key] = true;
+        var md = /\[([^\]]{1,120})\]\(\s*$/.exec(line.slice(0, m.index));
+        var ctx = line.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^[\s\-*•\d.)]+/, '').replace(/[:：\-–—\s]+$/, '').trim();
+        var host = ''; try { host = new URL(u).host.replace(/^www\./, ''); } catch (e) { /* 무시 */ }
+        out.push({ url: u, key: key, title: md ? md[1].trim() : host, claim: ctx.slice(0, 300) });
+      }
+    });
+    return out;
+  }
+  function projectSourceKeys(pid) {
+    var keys = {};
+    RV.data.list.forEach(function (r) { if (r.kind === 'source' && r.url && r.scope.indexOf('p:' + pid + ':') === 0) keys[urlKey(r.url)] = true; });
+    return keys;
+  }
+  // texts: 주소를 찾을 글 목록, scope: 출처를 넣을 단계
+  function importUrls(texts, scope, meta) {
+    var all = [], seen = {};
+    texts.forEach(function (t) { extractUrls(t).forEach(function (c) { if (!seen[c.key]) { seen[c.key] = true; all.push(c); } }); });
+    if (!all.length) { toast('글 안에서 인터넷 주소(http로 시작)를 찾지 못했어요.'); return; }
+    var pid = scope.indexOf('p:') === 0 ? scope.split(':')[1] : '';
+    var have = pid ? projectSourceKeys(pid) : {};
+    RV.data.list.forEach(function (r) { if (r.kind === 'source' && r.url && r.scope === scope) have[urlKey(r.url)] = true; });
+    var box = el('div', 'check-list url-list');
+    all.forEach(function (c, i) {
+      var l = el('label', 'check-row'); var cb = el('input'); cb.type = 'checkbox'; cb.id = 'urlPick-' + i; cb.value = String(i);
+      var dup = !!have[c.key]; cb.checked = !dup; cb.disabled = dup;
+      var sp = el('span', 'url-cand');
+      sp.appendChild(el('b', null, c.title || c.url));
+      sp.appendChild(el('span', 'src-url', c.url));
+      if (c.claim) sp.appendChild(el('span', 'rv-meta', '관련 내용: ' + shorten(c.claim, 80)));
+      if (dup) sp.appendChild(el('span', 'rv-meta', '이미 출처 목록에 있어요'));
+      l.appendChild(cb); l.appendChild(sp); box.appendChild(l);
+    });
+    showModal({ title: '🔗 찾은 인터넷 주소 ' + all.length + '개', body: [box,
+      el('p', 'hint small', '고른 주소를 출처 관리에 ‘미확인’ 상태로 넣어요. 앱은 주소에 접속하거나 내용을 확인하지 않아요. AI가 알려 준 주소는 없는 페이지일 수 있으니 직접 열어 확인한 뒤 상태를 바꾸세요. 같은 주소는 한 번만 넣고, 광고 추적용 값(utm 등)만 지워요.')],
+      actions: [{ id: 'urlAdd', label: '고른 주소 출처에 넣기', cls: 'btn primary', onClick: function () {
+        var picks = $$('input:checked', box).map(function (cb) { return all[+cb.value]; });
+        if (!picks.length) { toast('넣을 주소를 고르세요.'); return false; }
+        var now = Date.now(), added = 0;
+        var ok = RV.mutate(function (st) {
+          picks.forEach(function (c, i) {
+            if (st.list.some(function (r) { return r.kind === 'source' && r.scope === scope && r.url && urlKey(r.url) === c.key; })) return;
+            st.list.push(Object.assign({ id: newRvId('source') + i, kind: 'source', scope: scope, claim: c.claim, title: c.title, org: '', url: c.url, stype: '', published: '', checkedAt: '', content: '',
+              memo: 'AI 답변·종합 결과에서 찾은 주소 (직접 확인 전)', status: 'unchecked', createdAt: now, updatedAt: now }, meta || {}));
+            added++;
+          });
+        });
+        if (!ok) { toast('저장하지 못했어요. 기존 출처는 그대로예요.'); return false; }
+        toast('📚 출처 ' + added + '개를 ‘미확인’으로 넣었어요. 직접 열어 확인한 뒤 상태를 바꾸세요.');
+        afterReviewChange(); renderFlow(true);
+      } }, { id: 'urlCancel', label: '취소', cls: 'btn ghost' }] });
+  }
+
+  // ---- 최종 대본 도우미 ----
+  function finTarget(p, ci) {
+    var ch = ci && ci.ch;
+    if (!ch) return null;
+    var tg = CHX.targetSeconds(ch.length);
+    if (!tg && !CHX.isFiction(ch) && (ch.format === 'shorts' || !ch.format)) tg = { min: 50, max: 50, text: '50초' };
+    return tg;
+  }
+  // 최종 대본 칸에 ‘요청 질문’을 붙여넣은 것 같으면 알림 (지우지 않음)
+  function finGuard(v) {
+    var box = $('#fnGuard'), t = (v || '').trim(), q = ($('#fnPrompt').value || '').trim();
+    var marks = ['[최종 대본 구성]', '[작성 형식]', '[참고 자료]', '[마지막 확인]', '[채널 제작 규칙]'].filter(function (m) { return t.indexOf(m) >= 0; }).length;
+    var same = q && t && (t === q || (t.length > 80 && q.indexOf(t.slice(0, 80)) === 0));
+    var bad = !!t && (same || marks >= 2);
+    box.textContent = bad ? '⚠️ 이 칸에 넣은 내용이 ‘A. AI에 보낼 질문’처럼 보여요. AI가 써 준 실제 최종 대본을 붙여넣었는지 확인하세요. (잘못 판단했을 수 있어 내용은 지우지 않았어요)' : '';
+    box.classList.toggle('hidden', !bad);
+  }
+  $('#fnSpeed').addEventListener('change', function () {
+    var v = parseFloat(this.value);
+    prefs.readCps = v >= 3 && v <= 9 ? v : 0; savePrefs(); finMeta();
+  });
+
+  // ---- 진행 상황 ----
+  function slotSynths(p, slot) { return rvList('synth', 'p:' + p.id + ':' + slot); }
+  function projChecks(p) { return rvList('check', 'p:' + p.id + ':script').concat(rvList('check', 'p:' + p.id + ':final')); }
+  function stageDone(p, st) {
+    if (!st) return false;
+    if (st.kind === 'ask') return st.slot === 'plan' ? !!projTopic(p).title : slotAnswers(p.steps[st.slot]) > 0;
+    if (st.kind === 'synth') return slotSynths(p, st.slot).length > 0;
+    if (st.kind === 'check') return projChecks(p).length > 0;
+    return !!p.steps.final.finalText.trim();
+  }
+  function flowProgress(p) {
+    var mode = projMode(p), out = [];
+    out.push(['주제 선정', !!projTopic(p).title]);
+    out.push(['자료 조사', slotAnswers(p.steps.research) > 0]);
+    if (mode === 'precise') out.push(['자료 조사 종합', slotSynths(p, 'research').length > 0]);
+    out.push(['대본 작성', slotAnswers(p.steps.script) > 0]);
+    if (mode === 'precise') out.push(['대본 종합', slotSynths(p, 'script').length > 0]);
+    out.push(['검증 결과 저장', projChecks(p).length > 0]);
+    if (mode === 'precise') out.push(['제목·썸네일 선정', slotAnswers(p.steps.title) > 0]);
+    out.push(['최종 대본 저장', !!p.steps.final.finalText.trim()]);
+    out.push(['TXT 다운로드', !!p.txtAt]);
+    return out;
+  }
+
+  // ---- 화면 상태 ----
+  var flow = { key: '', classic: {}, more: {}, refs: {}, lastAuto: {}, ck: null, sy: null, timer: 0 };
+  function flowSave() {
+    clearTimeout(flow.timer);
+    flow.timer = setTimeout(function () { writeDraft(); fillForm(); flowUpdate(); }, 500);
+  }
+  function goStage(p, id, msg) {
+    var st = stagesOf(p).find(function (x) { return x.id === id; });
+    if (!st) return;
+    finSave();
+    clearTimeout(flow.timer); writeDraft();
+    if (!bindProjectStep(p.id, st.slot, true)) return;
+    setProj(p.id, function (x) { x.stage = st.id; x.step = st.slot; x.updatedAt = Date.now(); });
+    flow.key = ''; flow.ck = null; flow.sy = null;
+    projComposerFor = null;
+    if (currentTab !== 'project') { currentProject = p.id; showTab('project', true); } else renderProject();
+    try { $('#flowCard').scrollIntoView({ block: 'start' }); } catch (e) { /* 무시 */ }
+    if (msg) toast(msg);
+  }
+  function stepStage(dir) {
+    var p = findProject(state.project || currentProject); if (!p) return;
+    var list = stagesOf(p), st = stageOf(p);
+    var i = list.indexOf(list.find(function (x) { return x.id === st.id; })) + dir;
+    if (i < 0) { toast('첫 단계예요.'); return; }
+    if (i >= list.length) { toast('🎉 마지막 단계예요. 최종 대본을 저장하고 TXT로 받으세요.'); return; }
+    goStage(p, list[i].id, dir > 0 ? '💾 저장했어요 → ' + list[i].no + ' ' + list[i].title : '‹ ' + list[i].no + ' ' + list[i].title);
+  }
+  function setMode(p, mode) {
+    var had = projMode(p);
+    if (had && mode !== had && !confirm('제작 모드를 바꿀까요?\n저장된 질문·답변·종합·검증·최종 대본은 그대로 남아요. 안내 순서만 바뀌어요.')) return;
+    setProj(p.id, function (x) { x.mode = mode; x.stage = ''; x.updatedAt = Date.now(); });
+    flow.key = '';
+    renderProject();
+    toast(CHX.MODES[mode].icon + ' ' + CHX.MODES[mode].name + '로 진행해요.');
+  }
+
+  // ---- 그리기 ----
+  function renderFlow(force) {
+    var p = findProject(currentProject);
+    if (!p || currentTab !== 'project') return;
+    if (force) flow.key = '';
+    var mode = projMode(p);
+    var card = $('#flowCard'); paint(card, p.channel);
+    $('#flowChooser').classList.toggle('hidden', !!mode);
+    $('#flowFree').classList.toggle('hidden', p.mode !== 'free');
+    $('#flowChooseText').textContent = p.mode === 'free' ? '' : '이 프로젝트는 기존 방식(단계를 직접 골라 진행)이에요. 화면 안내를 따라 진행하려면 제작 모드를 고르세요. 저장된 내용은 그대로예요.';
+    $('#flowChooseText').classList.toggle('hidden', p.mode === 'free');
+    $('#flowChooseBtns').classList.toggle('hidden', p.mode === 'free');
+    $('#flowBody').classList.toggle('hidden', !mode);
+    var showClassic = !mode || !!flow.classic[p.id];
+    $('#pjClassic').classList.toggle('hidden', !showClassic);
+    $('#flowClassicBtn').textContent = flow.classic[p.id] ? '🔧 기존 단계 화면 닫기' : '🔧 기존 단계 화면';
+    if (!mode) { $('#pjFinalHome').appendChild($('#pjFinalBox')); return; }
+    var list = stagesOf(p), st = stageOf(p), idx = list.findIndex(function (x) { return x.id === st.id; });
+    var M = CHX.MODES[mode];
+    $('#flowMode').textContent = M.icon + ' ' + M.name;
+    $('#flowNow').textContent = '지금 단계: ' + st.no + ' ' + st.title + ' (' + (idx + 1) + '/' + list.length + ')';
+    $('#flowPrev').disabled = idx <= 0;
+    $('#flowNext').textContent = idx >= list.length - 1 ? '🎉 마지막 단계' : '저장하고 다음 단계 ›';
+    $('#flowNext').disabled = idx >= list.length - 1;
+    // 단계 칩
+    var nav = $('#flowStages'); nav.innerHTML = '';
+    list.forEach(function (x, i) {
+      var done = stageDone(p, x);
+      var b = el('button', 'flow-chip' + (x.id === st.id ? ' active' : '') + (done ? ' done' : ''));
+      b.type = 'button'; b.dataset.stage = x.id;
+      b.setAttribute('aria-current', x.id === st.id ? 'step' : 'false');
+      b.title = x.title;
+      b.appendChild(el('span', 'fc-no', done && x.id !== st.id ? '✓' : x.no));
+      b.appendChild(el('span', 'fc-title', x.title));
+      b.addEventListener('click', function () { if (x.id !== st.id) goStage(p, x.id); });
+      nav.appendChild(b);
+    });
+    // 진행 상황
+    var pr = $('#flowProgress'); pr.innerHTML = '';
+    var prog = flowProgress(p);
+    prog.forEach(function (it) { pr.appendChild(el('li', it[1] ? 'is-done' : '', (it[1] ? '✅ ' : '⬜ ') + it[0] + (it[1] ? ' 완료' : ''))); });
+    var tp = projTopic(p);
+    $('#flowDoneNote').textContent = '🎬 실제 영상 제작 완료는 앱이 바꾸지 않아요. 영상을 다 만든 뒤 채널 화면의 주제 목록에서 직접 ‘✅ 제작 완료’를 누르세요.' + (tp.topic ? ' (지금 주제 상태: ' + ST_LABEL[tp.topic.status] + ')' : '');
+    $('#flowProgSum').textContent = prog.filter(function (x) { return x[1]; }).length + '/' + prog.length;
+    renderRoles(p);
+    // 단계 내용 (같은 단계면 입력 중인 내용을 지우지 않도록 다시 만들지 않고 상태만 고침)
+    var key = p.id + '/' + st.id;
+    var box = $('#flowStage');
+    if (st.kind === 'final') $('#flowFinalSlot').appendChild($('#pjFinalBox'));
+    else $('#pjFinalHome').appendChild($('#pjFinalBox'));
+    $('#flowFinalSlot').classList.toggle('hidden', st.kind !== 'final');
+    if (flow.key !== key) {
+      flow.key = key; flow.ck = null; flow.sy = null;
+      box.innerHTML = '';
+      if (st.kind === 'ask') buildAsk(p, st, box);
+      else if (st.kind === 'synth') buildSynth(p, st, box, true);
+      else if (st.kind === 'check') buildCheck(p, st, box);
+      else buildFinal(p, st, box);
+    }
+    flowUpdate();
+  }
+  function renderRoles(p) {
+    var box = $('#flowRoles');
+    if (box.dataset.pid === p.id && box.contains(document.activeElement)) return;
+    box.dataset.pid = p.id; box.innerHTML = '';
+    var ci = projChannelInfo(p);
+    CHX.ROLE_IDS.forEach(function (r) {
+      var row = el('div', 'role-row');
+      var lab = el('label', 'field-label', CHX.ROLE_NAME[r]); lab.htmlFor = 'flRole-' + r;
+      var sel = el('select', 'text-input'); sel.id = 'flRole-' + r;
+      var chAI = CHX.roleAI(ci.ch || null, r, null);
+      var o0 = el('option', null, '채널 설정 따름 (' + AIS[chAI].name + ')'); o0.value = ''; sel.appendChild(o0);
+      AI_KEYS.forEach(function (k) { var o = el('option', null, AIS[k].name); o.value = k; sel.appendChild(o); });
+      sel.value = p.roles[r] || '';
+      sel.addEventListener('change', function () {
+        var v = sel.value;
+        setProj(p.id, function (x) { if (v) x.roles[r] = v; else delete x.roles[r]; x.updatedAt = Date.now(); });
+        renderFlow(true);
+      });
+      row.appendChild(lab); row.appendChild(sel); box.appendChild(row);
+    });
+    var same = projRoleAI(p, 'script') === projRoleAI(p, 'check');
+    var w = el('p', 'hint small', same ? '💡 대본 작성 AI와 사실 검증 AI가 같아요. 서로 다른 AI로 검증하면 실수를 찾기 더 좋아요.' : '대본 작성 AI와 사실 검증 AI가 달라요. 추천값일 뿐이니 자유롭게 바꾸세요.');
+    box.appendChild(w);
+  }
+
+  // 공통: 안내 문구
+  function guideBox() {
+    var g = el('div', 'flow-guide');
+    g.appendChild(el('p', 'fg-now'));
+    g.appendChild(el('p', 'fg-next'));
+    return g;
+  }
+  function setGuide(now, next) {
+    var g = $('#flowStage .flow-guide'); if (!g) return;
+    $('.fg-now', g).textContent = '👉 지금 할 일: ' + now;
+    $('.fg-next', g).textContent = next ? '다음 할 일: ' + next : '';
+  }
+  function aiCardBase(k, role) {
+    var card = el('section', 'ai-work'); card.dataset.ai = k;
+    var head = el('div', 'aw-head');
+    head.appendChild(el('b', 'aw-name', AIS[k].name));
+    if (role) head.appendChild(el('span', 'aw-role', role));
+    card.appendChild(head);
+    return card;
+  }
+  function openLink(k) {
+    var a = el('a', 'aw-link', '창이 안 열리면 여기를 눌러 ' + AIS[k].name + ' 열기 ↗');
+    a.href = AIS[k].url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    return a;
+  }
+  function savedLine(text, at) {
+    if (!(text || '').trim()) return '아직 답변이 없어요.';
+    return '💾 저장됨 · ' + countText(text) + (at ? ' · ' + formatDate(at) : '');
+  }
+  function pasteSafe(ta, what, after) {
+    if (ta.value.trim() && !confirm('이미 저장된 ' + what + '이 있어요.\n새로 붙여넣은 내용으로 바꿀까요?')) return;
+    var before = ta.value;
+    pasteInto(ta, function () { if (before.trim() && ta.value !== before) toast('기존 ' + what + '을 새 내용으로 바꿨어요.'); if (after) after(); });
+  }
+
+  // ---- 질문 → 답변 단계 ----
+  // 이전 단계 결과 후보 (단계 칸별 가장 알맞은 결과: 종합 결과 → ⭐ 답변 → 첫 답변)
+  function prevResult(p, slot) {
+    var r = stepResult(p, slot);
+    return r ? { text: r.text, from: r.from } : null;
+  }
+  function askRefs(p, st) {
+    var order = { plan: [], research: ['plan'], script: ['research'], title: ['script', 'check'] }[st.slot] || [];
+    var all = [];
+    ['plan', 'research', 'script'].forEach(function (s2) {
+      if (s2 === st.slot) return;
+      var r = prevResult(p, s2);
+      if (r) all.push({ id: s2, step: s2, label: stepLabel(s2).replace(/^\S+\s/, '') + ' 결과 (' + r.from + ')', text: r.text, def: order.indexOf(s2) >= 0 && s2 !== 'plan' });
+    });
+    var ck = projChecks(p)[0];
+    if (ck && st.slot !== 'plan' && st.slot !== 'research') all.push({ id: 'check', step: 'script', label: '사실 검증 결과 (' + formatDate(ck.updatedAt) + ')', text: ck.answer, def: true });
+    return all;
+  }
+  function askRefPicked(p, st, all) {
+    var key = p.id + '/' + st.id;
+    if (flow.refs[key]) return flow.refs[key];
+    var sl = p.steps[st.slot];
+    var saved = sl.refs.filter(function (r) { return r.src === 'flow' || r.src === 'flowck'; });
+    var picked = saved.length || sl.question.trim() ? saved.map(function (r) { return r.src === 'flowck' ? 'check' : r.step; }) : all.filter(function (r) { return r.def; }).map(function (r) { return r.id; });
+    flow.refs[key] = picked;
+    return picked;
+  }
+  function buildStageQuestion(p, st) {
+    var ci = projChannelInfo(p); if (!ci.ch) return { text: '', used: [] };
+    var all = askRefs(p, st), picked = askRefPicked(p, st, all);
+    var refs = [], seen = {}, used = ['채널 제작 규칙'];
+    var tp = projTopic(p).title;
+    if (tp) used.push('콘텐츠 주제');
+    var groups = topicGroups(p.channel, p.dupOther);
+    if (st.slot === 'plan' && topicCount(groups)) used.push('기존 제작 목록 ' + topicCount(groups) + '개');
+    all.forEach(function (r) {
+      if (picked.indexOf(r.id) < 0) return;
+      var k = r.text.trim();
+      if (seen[k] || k === tp) return; // 같은 자료는 한 번만
+      seen[k] = true; refs.push({ label: r.label, text: r.text }); used.push(r.label);
+    });
+    var text = CHX.buildStagePrompt(ci.ch, { mode: projMode(p), stage: st.id, topic: tp, refs: refs, existing: groups });
+    return { text: text, used: used };
+  }
+  function askMissing(p, st) {
+    var w = [];
+    if (st.slot !== 'plan' && !projTopic(p).title) w.push('콘텐츠 주제가 없어요. ① 주제 선정에서 주제를 정하면 질문에 들어가요.');
+    if (st.slot === 'script' && !prevResult(p, 'research')) w.push('자료 조사 결과가 없어요. 대본이 사실과 다를 수 있어요.');
+    if (st.slot === 'title' && !prevResult(p, 'script')) w.push('대본 결과가 없어요. 대본을 먼저 만들면 더 정확한 제목이 나와요.');
+    var all = askRefs(p, st), picked = askRefPicked(p, st, all);
+    all.forEach(function (r) { if (r.def && picked.indexOf(r.id) < 0) w.push('‘' + r.label + '’을 빼고 질문해요.'); });
+    return w;
+  }
+  function saveAskRefs(p, st) {
+    var picked = flow.refs[p.id + '/' + st.id] || [];
+    setProj(p.id, function (x) {
+      var sl = x.steps[st.slot];
+      sl.refs = sl.refs.filter(function (r) { return r.src !== 'flow' && r.src !== 'flowck'; }).concat(picked.map(function (id) { return id === 'check' ? { step: 'script', src: 'flowck' } : { step: id, src: 'flow' }; }));
+    });
+  }
+  function rebuildQuestion(p, st, ask) {
+    var q = buildStageQuestion(p, st);
+    if (!q.text) { toast('채널이 삭제되어 질문을 만들 수 없어요.'); return; }
+    var key = p.id + '/' + st.id;
+    var cur = state.question;
+    if (ask && cur.trim() && cur !== flow.lastAuto[key] && cur !== q.text && !confirm('질문을 직접 고친 내용이 있어요.\n고른 자료로 질문을 새로 만들까요? (받아 둔 답변은 그대로예요)')) return;
+    flow.lastAuto[key] = q.text;
+    state.question = q.text;
+    commitDraft(); fillForm();
+    var ta = $('#flQ'); if (ta) ta.value = q.text;
+    flowUpdate();
+  }
+  function buildAsk(p, st, box) {
+    var key = p.id + '/' + st.id;
+    box.appendChild(guideBox());
+    if (st.slot === 'plan') box.appendChild(buildTopicPanel(p, st));
+    // 질문에 넣을 자료
+    var src = el('section', 'flow-sec');
+    src.appendChild(el('h3', null, '📎 질문에 넣을 자료'));
+    var fixed = el('ul', 'flow-fixed'); fixed.id = 'flFixed'; src.appendChild(fixed);
+    var all = askRefs(p, st), picked = askRefPicked(p, st, all);
+    if (all.length) {
+      var cl = el('div', 'check-list'); cl.id = 'flRefs';
+      all.forEach(function (r) {
+        var l = el('label', 'check-row'); var cb = el('input'); cb.type = 'checkbox'; cb.id = 'flRef-' + r.id; cb.checked = picked.indexOf(r.id) >= 0;
+        cb.addEventListener('change', function () {
+          var arr = flow.refs[key] = all.filter(function (x) { var c = $('#flRef-' + x.id); return c && c.checked; }).map(function (x) { return x.id; });
+          saveAskRefs(p, st);
+          var autoOk = !state.question.trim() || state.question === flow.lastAuto[key];
+          if (autoOk) rebuildQuestion(p, st, false); else { toast('자료를 바꿨어요. ‘🔄 질문 다시 만들기’를 누르면 반영돼요.'); flowUpdate(); }
+          return arr;
+        });
+        l.appendChild(cb); l.appendChild(el('span', null, r.label + ' · ' + countText(r.text))); cl.appendChild(l);
+      });
+      src.appendChild(cl);
+    }
+    var warn = el('p', 'status-box warn hidden'); warn.id = 'flWarn'; src.appendChild(warn);
+    box.appendChild(src);
+    // 질문
+    var qs = el('section', 'flow-sec');
+    var qh = el('div', 'card-head'); var ql = el('label', 'field-label', '📨 AI에 보낼 질문 (고칠 수 있어요)'); ql.htmlFor = 'flQ'; qh.appendChild(ql);
+    var qc = el('span', 'counter'); qc.id = 'flQCount'; qh.appendChild(qc); qs.appendChild(qh);
+    var qta = el('textarea', 'cp-preview flow-q'); qta.id = 'flQ'; qta.rows = 8; qta.value = state.question;
+    qta.addEventListener('input', function () { state.question = qta.value; saveDraft(); $('#flQCount').textContent = countText(qta.value); flowSave(); });
+    qs.appendChild(qta);
+    var qm = el('p', 'hint small'); qm.id = 'flQMeta'; qs.appendChild(qm);
+    var qr = el('div', 'row wrap');
+    qr.appendChild(makeBtn('🔄 질문 다시 만들기', 'btn sm', function () { rebuildQuestion(p, st, true); }));
+    qr.appendChild(makeBtn('📋 질문만 복사', 'btn sm', function () { if (!state.question.trim()) { toast('질문이 비어 있어요.'); return; } if (!placeholderOk(state.question)) return; copyOrManual(state.question, '질문'); }));
+    qs.appendChild(qr);
+    box.appendChild(qs);
+    // AI 작업 칸
+    var aiBox = el('div', 'flow-ais'); aiBox.id = 'flAIs';
+    var main = projRoleAI(p, st.role);
+    var order = [main].concat(AI_KEYS.filter(function (k) { return k !== main; }));
+    order.forEach(function (k, i) {
+      var card = aiCardBase(k, k === main ? '‘' + CHX.ROLE_NAME[st.role] + '’ 담당' : '');
+      card.id = 'flCard-' + k;
+      var r1 = el('div', 'row wrap');
+      r1.appendChild(makeBtn('📋 질문 복사하고 ' + AIS[k].name + ' 열기 ↗', 'btn primary aw-open', function () {
+        clearTimeout(flow.timer); writeDraft();
+        var q = state.question;
+        if (!q.trim()) { toast('질문이 비어 있어요. ‘🔄 질문 다시 만들기’를 누르세요.'); return; }
+        if (!placeholderOk(q)) return;
+        openAI(k, q);
+      }));
+      card.appendChild(r1);
+      card.appendChild(openLink(k));
+      var lab = el('label', 'field-label', AIS[k].name + '에서 받은 답변'); lab.htmlFor = 'flA-' + k; card.appendChild(lab);
+      var ta = el('textarea', 'aw-answer'); ta.id = 'flA-' + k; ta.rows = 6; ta.placeholder = AIS[k].name + ' 답변을 복사해 여기에 붙여넣으세요.';
+      ta.value = state.answers[k] || '';
+      ta.addEventListener('input', function () { state.answers[k] = ta.value; saveDraft(); flowSave(); });
+      card.appendChild(ta);
+      var r2 = el('div', 'row wrap');
+      r2.appendChild(makeBtn('📥 붙여넣기', 'btn', function () { pasteSafe(ta, AIS[k].name + ' 답변', function () { clearTimeout(flow.timer); writeDraft(); fillForm(); flowUpdate(); }); }));
+      r2.appendChild(makeBtn('💾 답변 저장', 'btn', function () {
+        state.answers[k] = ta.value; clearTimeout(flow.timer);
+        if (commitDraft()) { fillForm(); toast(ta.value.trim() ? '💾 ' + AIS[k].name + ' 답변을 저장했어요 (' + countText(ta.value) + ')' : '답변이 비어 있어요.'); }
+        else toast('저장하지 못했어요. 저장 공간을 확인하세요. 입력한 내용은 화면에 그대로 있어요.');
+        flowUpdate();
+      }));
+      var nextK = order[i + 1];
+      if (nextK) r2.appendChild(makeBtn('다음 AI: ' + AIS[nextK].name + ' ›', 'btn ghost aw-next', function () {
+        flow.more[key] = true; flowUpdate();
+        var c = $('#flCard-' + nextK); if (c) try { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { /* 무시 */ }
+      }));
+      card.appendChild(r2);
+      var stl = el('p', 'aw-status'); stl.id = 'flS-' + k; card.appendChild(stl);
+      aiBox.appendChild(card);
+    });
+    box.appendChild(aiBox);
+    if (st.ais === 'one') {
+      var more = makeBtn('＋ 다른 AI 답변도 받기', 'btn ghost block', function () { flow.more[key] = !flow.more[key]; flowUpdate(); });
+      more.id = 'flMore'; box.appendChild(more);
+    }
+    // 선택: 답변 종합 (종합 단계가 따로 없는 단계)
+    var hasSynthStage = stagesOf(p).some(function (x) { return x.kind === 'synth' && x.slot === st.slot; });
+    if (!hasSynthStage) {
+      var det = el('details', 'flow-sec flow-opt'); det.id = 'flSynOpt';
+      det.appendChild(el('summary', null, '🧩 답변 종합 (선택)'));
+      buildSynth(p, st, det, false);
+      box.appendChild(det);
+    }
+    // 처음 들어오면 질문을 자동으로 준비
+    if (!state.question.trim()) rebuildQuestion(p, st, false);
+    else if (!flow.lastAuto[key]) { var auto = buildStageQuestion(p, st).text; if (auto === state.question) flow.lastAuto[key] = auto; }
+  }
+  // ① 주제 선정: 주제 정하기 · 앱의 제목 비교 · AI 의미 중복 검토
+  function buildTopicPanel(p, st) {
+    var sec = el('section', 'flow-sec');
+    sec.appendChild(el('h3', null, '🎯 콘텐츠 주제'));
+    var cur = el('p', 'flow-topic'); cur.id = 'flTopicNow'; sec.appendChild(cur);
+    var lab = el('label', 'field-label', '주제 정하기 (AI가 추천한 주제 중 하나를 적거나 직접 쓰세요)'); lab.htmlFor = 'flTopicIn'; sec.appendChild(lab);
+    var inp = el('input', 'text-input'); inp.id = 'flTopicIn'; inp.type = 'text'; inp.maxLength = TOPIC_MAX; inp.placeholder = '예) 냉동실 성에 쉽게 없애는 법'; sec.appendChild(inp);
+    var todo = openTopicsOf(p.channel);
+    if (todo.length) {
+      var sel = el('select', 'text-input'); sel.id = 'flTopicPick'; sel.setAttribute('aria-label', '주제 목록에서 고르기');
+      var o0 = el('option', null, '— 또는 주제 목록에서 고르기 —'); o0.value = ''; sel.appendChild(o0);
+      todo.forEach(function (t) { var o = el('option', null, t.title + ' (' + ST_LABEL[t.status] + ')'); o.value = t.id; sel.appendChild(o); });
+      sel.addEventListener('change', function () { var t = findTopic(p.channel, sel.value); if (t) inp.value = t.title; });
+      sec.appendChild(sel);
+    }
+    var other = el('label', 'check-row'); var ocb = el('input'); ocb.type = 'checkbox'; ocb.id = 'flDupOther'; ocb.checked = p.dupOther;
+    ocb.addEventListener('change', function () { setProj(p.id, function (x) { x.dupOther = ocb.checked; }); var q = state.question; if (!q.trim() || q === flow.lastAuto[p.id + '/' + st.id]) rebuildQuestion(findProject(p.id), st, false); flowUpdate(); });
+    other.appendChild(ocb); other.appendChild(el('span', null, '다른 채널의 제작 목록도 중복 검사에 넣기')); sec.appendChild(other);
+    var row = el('div', 'row wrap');
+    row.appendChild(makeBtn('📏 중복 확인하고 이 주제로 정하기', 'btn primary', function () { pickTopic(p, inp.value, sel ? sel.value : ''); }));
+    sec.appendChild(row);
+    var dup = el('div', 'flow-dup hidden'); dup.id = 'flDup'; sec.appendChild(dup);
+    var ai = el('details', 'flow-opt');
+    ai.appendChild(el('summary', null, '🤖 AI에게 의미상 중복 검토 요청 (선택)'));
+    ai.appendChild(el('p', 'hint small', '앱은 제목 글자만 비교해요. 물건·사건·원래 용도·핵심 내용까지 겹치는지는 AI에게 물어보세요. AI 판단도 참고용이에요.'));
+    var ar = el('div', 'row wrap');
+    AI_KEYS.forEach(function (k) {
+      ar.appendChild(makeBtn('복사하고 ' + AIS[k].name + ' ↗', 'btn sm', function () {
+        var t = inp.value.trim() || projTopic(findProject(p.id) || p).title;
+        if (!t) { toast('검토할 주제를 먼저 적으세요.'); return; }
+        var pp = findProject(p.id) || p;
+        openAI(k, CHX.buildDupCheckPrompt(projChannelInfo(pp).ch, t, topicGroups(pp.channel, pp.dupOther).map(function (g) { return { name: g.name, items: g.items.filter(function (x) { return x.id !== pp.topicId; }) }; })));
+      }));
+    });
+    ai.appendChild(ar);
+    sec.appendChild(ai);
+    return sec;
+  }
+  function pickTopic(p, title, pickedId) {
+    title = (title || '').replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
+    if (!title) { toast('주제를 적거나 목록에서 고르세요.'); $('#flTopicIn').focus(); return; }
+    var picked = pickedId ? findTopic(p.channel, pickedId) : null;
+    if (picked && picked.title !== title) picked = null;
+    if (!picked) picked = topicsOf(p.channel).find(function (t) { return normTitle(t.title) === normTitle(title) && t.id === p.topicId; }) || null;
+    // 앱의 제목 비교 (같은 채널 + 선택하면 다른 채널)
+    var groups = topicGroups(p.channel, p.dupOther), rows = [];
+    groups.forEach(function (g) {
+      g.items.forEach(function (t) {
+        if (picked && t.id === picked.id) return;
+        var a = normTitle(title), b = normTitle(t.title), sim = a === b ? 1 : similarity(a, b);
+        if (sim >= SIMILAR_MIN) rows.push({ t: t, ch: g.name, sim: sim });
+      });
+    });
+    rows.sort(function (x, y) { return y.sim - x.sim; });
+    var box = $('#flDup'); box.innerHTML = ''; box.classList.remove('hidden');
+    function link() {
+      var t = picked;
+      if (!t) { var add = addTopics(p.channel, [title], 'todo'); if (!add) { toast('주제를 저장하지 못했어요.'); return; } t = add[0]; }
+      var pp = findProject(p.id) || p;
+      var autoName = pp.name === autoProjectName(projChannelInfo(pp).ch || { name: pp.channelName }, pp.topicTitle) || /프로젝트 \d\d-\d\d$/.test(pp.name);
+      setProj(p.id, function (x) { x.topicId = t.id; x.topicTitle = t.title; if (autoName) x.name = autoProjectName(projChannelInfo(x).ch || { name: x.channelName }, t.title); x.updatedAt = Date.now(); });
+      toast('🎯 주제를 ‘' + t.title + '’로 정했어요.' + (picked ? '' : ' (주제 목록에 ‘제작 예정’으로 등록)'));
+      // 주제가 바뀌었으니 다음 단계 질문은 새 주제로 (지금 단계 질문은 그대로)
+      renderProject();
+    }
+    if (!rows.length) {
+      box.appendChild(el('p', 'status-box ok', '✅ 앱의 제목 비교: 같은 채널' + (p.dupOther ? '·다른 채널' : '') + ' 목록에 같거나 비슷한 제목이 없어요. (뜻까지 비교하려면 아래 AI 검토를 쓰세요)'));
+      link();
+      return;
+    }
+    box.appendChild(el('p', 'field-label', '📏 앱의 제목 비교 결과 (글자만 비교 · 뜻은 판단하지 않아요)'));
+    var ul = el('ul', 'dup-list');
+    rows.slice(0, 8).forEach(function (r) {
+      var li = el('li', r.sim === 1 ? 'same' : 'similar');
+      li.appendChild(el('span', 'dup-old', '기존: ‘' + r.t.title + '’ · ' + ST_LABEL[r.t.status] + (r.ch ? ' · ' + r.ch : '')));
+      li.appendChild(el('span', 'dup-new', '새 주제: ‘' + title + '’'));
+      li.appendChild(el('span', 'dup-sim', r.sim === 1 ? '같은 제목 (띄어쓰기·문장부호만 다름)' : '비슷한 제목 (글자 유사도 ' + Math.round(r.sim * 100) + '%)'));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    box.appendChild(el('p', 'hint small', '기존 주제는 지우거나 합치지 않아요. 진행할지는 직접 정하세요.'));
+    var row = el('div', 'row wrap');
+    row.appendChild(makeBtn('그래도 이 주제로 진행', 'btn primary', link));
+    row.appendChild(makeBtn('다시 고르기', 'btn ghost', function () { box.classList.add('hidden'); $('#flTopicIn').focus(); }));
+    box.appendChild(row);
+  }
+
+  // ---- 답변 종합 (전용 단계 또는 선택) ----
+  var SLOT_SYNTH_MODE = { plan: 'pick', research: 'diff', script: 'new', title: 'pick' };
+  function buildSynth(p, st, box, required) {
+    var slot = st.slot, pre = required ? 'flSy' : 'flSo';
+    if (required) box.appendChild(guideBox());
+    var sec = required ? el('section', 'flow-sec') : box;
+    if (required) sec.appendChild(el('h3', null, '🧩 ' + stepLabel(slot).replace(/^\S+\s/, '') + ' 답변 종합'));
+    var pick = el('div', 'check-list'); pick.id = pre + 'Pick'; sec.appendChild(pick);
+    var info = el('p', 'hint small'); info.id = pre + 'Info'; sec.appendChild(info);
+    var al = el('label', 'field-label', '종합을 맡길 AI'); al.htmlFor = pre + 'Ai'; sec.appendChild(al);
+    var ai = el('select', 'text-input'); ai.id = pre + 'Ai';
+    AI_KEYS.forEach(function (k) { var o = el('option', null, AIS[k].name); o.value = k; ai.appendChild(o); });
+    ai.value = projRoleAI(p, 'final'); sec.appendChild(ai);
+    sec.appendChild(makeBtn('🧩 종합 요청 질문 만들기', 'btn primary block', function () {
+      var ks = $$('input:checked', pick).map(function (c) { return c.value; });
+      if (!ks.length) { toast('종합할 답변을 고르세요.'); return; }
+      var pp = findProject(p.id) || p, ci = projChannelInfo(pp);
+      var text = CHX.buildSynthPrompt(ci.ch, { mode: SLOT_SYNTH_MODE[slot], question: state.question, topic: projTopic(pp).title,
+        answers: ks.map(function (k) { return { name: AIS[k].name, text: state.answers[k] }; }), extra: CHX.stageSynthLines(slot).join('\n') });
+      $('#' + pre + 'Prompt').value = text; $('#' + pre + 'PromptCount').textContent = countText(text);
+      $('#' + pre + 'PromptBox').classList.remove('hidden');
+      flow.sy = { refs: ks, refAnswers: ks.reduce(function (o, k) { o[k] = state.answers[k]; return o; }, {}), mode: SLOT_SYNTH_MODE[slot] };
+      flowUpdate();
+    }));
+    var pb = el('div', 'hidden'); pb.id = pre + 'PromptBox';
+    var ph = el('div', 'card-head'); var pl = el('label', 'field-label', '종합 요청 질문 (고칠 수 있어요)'); pl.htmlFor = pre + 'Prompt'; ph.appendChild(pl);
+    var pc = el('span', 'counter'); pc.id = pre + 'PromptCount'; ph.appendChild(pc); pb.appendChild(ph);
+    var pt = el('textarea', 'cp-preview'); pt.id = pre + 'Prompt'; pt.rows = 6; pb.appendChild(pt);
+    pt.addEventListener('input', function () { pc.textContent = countText(pt.value); });
+    var pr = el('div', 'row wrap');
+    pr.appendChild(makeBtn('📋 복사하고 고른 AI 열기 ↗', 'btn primary', function () { if (!pt.value.trim()) return; openAI(ai.value, pt.value); }));
+    pr.appendChild(makeBtn('📋 복사만', 'btn', function () { if (pt.value.trim()) copyOrManual(pt.value, '종합 요청 질문'); }));
+    pb.appendChild(pr); sec.appendChild(pb);
+    var rl = el('label', 'field-label', 'AI에서 받은 종합 결과'); rl.htmlFor = pre + 'Ans'; sec.appendChild(rl);
+    var ans = el('textarea', 'aw-answer'); ans.id = pre + 'Ans'; ans.rows = 6; ans.placeholder = '종합 결과를 복사해 여기에 붙여넣으세요.'; sec.appendChild(ans);
+    var r2 = el('div', 'row wrap');
+    r2.appendChild(makeBtn('📥 붙여넣기', 'btn', function () { pasteSafe(ans, '종합 결과'); }));
+    r2.appendChild(makeBtn('💾 종합 결과 저장', 'btn primary', function () {
+      if (!ans.value.trim()) { toast('AI에서 받은 종합 결과를 붙여넣으세요.'); return; }
+      var pp = findProject(p.id) || p;
+      var ks = flow.sy ? flow.sy.refs : $$('input:checked', pick).map(function (c) { return c.value; });
+      var id = saveRv({ id: null, openedAt: 0 }, Object.assign({ kind: 'synth', scope: 'p:' + p.id + ':' + slot, ai: ai.value, mode: flow.sy ? flow.sy.mode : SLOT_SYNTH_MODE[slot], refs: ks,
+        refAnswers: ks.reduce(function (o, k) { o[k] = state.answers[k] || ''; return o; }, {}), question: state.question, prompt: pt.value, answer: ans.value, memo: '' },
+        { projectName: pp.name, channel: pp.channel }));
+      if (!id) return;
+      ans.value = ''; toast('💾 종합 결과를 저장했어요. (원래 AI 답변은 그대로예요)');
+      afterReviewChange(); renderFlow();
+    }));
+    sec.appendChild(r2);
+    var last = el('div', 'flow-last'); last.id = pre + 'Last'; sec.appendChild(last);
+    if (required) box.appendChild(sec);
+  }
+  function updateSynth(p, st, pre, required) {
+    var pick = $('#' + pre + 'Pick'); if (!pick) return;
+    var has = AI_KEYS.filter(function (k) { return (state.answers[k] || '').trim(); });
+    var keep = $$('input', pick).reduce(function (o, c) { o[c.value] = c.checked; return o; }, {});
+    if (pick.dataset.sig !== has.join()) {
+      pick.dataset.sig = has.join(); pick.innerHTML = '';
+      has.forEach(function (k) {
+        var l = el('label', 'check-row'); var c = el('input'); c.type = 'checkbox'; c.value = k; c.id = pre + 'Pick-' + k; c.checked = keep[k] !== false;
+        l.appendChild(c); l.appendChild(el('span', null, AIS[k].name + ' 답변 (' + countText(state.answers[k]) + ')')); pick.appendChild(l);
+      });
+    }
+    var n = has.length, mode = projMode(p);
+    $('#' + pre + 'Info').textContent = !n ? '⚠️ 아직 이 단계의 AI 답변이 없어요. 이전 단계에서 답변을 받아 붙여넣으세요.'
+      : n === 1 ? (mode === 'simple' || !required ? 'ℹ️ 답변이 하나뿐이에요. 종합하지 않고 다음 단계로 가도 돼요.' : 'ℹ️ 답변이 하나뿐이에요. 다른 AI 답변을 더 받으면 비교가 정확해져요. 그대로 종합해도 돼요.')
+      : '답변 ' + n + '개를 종합해요. 원래 답변은 바뀌지 않아요.';
+    var list = slotSynths(p, st.slot), last = $('#' + pre + 'Last');
+    last.innerHTML = '';
+    if (list.length) {
+      var r = list[0];
+      last.appendChild(el('p', 'status-box ok', '💾 저장된 종합 결과 ' + list.length + '개 · 최근: ' + countText(r.answer) + ' · ' + formatDate(r.updatedAt) + ' (' + RV_AI[r.ai] + ')'));
+      var row = el('div', 'row wrap');
+      row.appendChild(makeBtn('👀 최근 결과 보기', 'btn sm', function () { viewText('최근 종합 결과', r.answer, '종합 결과'); }));
+      row.appendChild(makeBtn('🔗 주소를 출처로', 'btn sm', function () { importUrls([r.answer], 'p:' + p.id + ':' + st.slot, { projectName: p.name, channel: p.channel }); }));
+      last.appendChild(row);
+    }
+    return { n: n, saved: list.length };
+  }
+
+  // ---- 사실 검증 ----
+  function flowCheckTargets(p) {
+    var out = [], sl = p.steps.script;
+    var ans = state.project === p.id && state.step === 'script' ? state.answers : sl.answers;
+    slotSynths(p, 'script').forEach(function (r, i) { out.push({ id: 'syn:' + r.id, label: '🧩 대본 종합 결과' + (i ? ' (' + (i + 1) + '번째 전)' : ' (최근)'), text: r.answer, at: r.updatedAt, kind: 'script', ai: r.ai }); });
+    var main = projRoleAI(p, 'script');
+    [main].concat(AI_KEYS.filter(function (k) { return k !== main; })).forEach(function (k) { out.push({ id: 'ans:' + k, label: '✍️ ' + AIS[k].name + ' 대본 답변', text: ans[k] || '', at: sl.ansAt[k] || sl.updatedAt, kind: 'script', ai: k }); });
+    out.push({ id: 'final', label: '📜 최종 대본', text: p.steps.final.finalText, at: p.steps.final.updatedAt, kind: 'script' });
+    var rs = slotSynths(p, 'research')[0];
+    if (rs) out.push({ id: 'syn:' + rs.id, label: '🧩 자료 조사 종합 결과', text: rs.answer, at: rs.updatedAt, kind: '', ai: rs.ai });
+    return out;
+  }
+  function textSig(t) { var h = 0; t = t || ''; for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; }
+  function buildCheck(p, st, box) {
+    box.appendChild(guideBox());
+    var sec = el('section', 'flow-sec');
+    sec.appendChild(el('h3', null, '🎯 검증할 대상 고르기'));
+    var tl = el('div', 'check-list flow-targets'); tl.id = 'flCkTargets'; sec.appendChild(tl);
+    var ts = flowCheckTargets(p);
+    var def = ts.find(function (t) { return t.text.trim(); });
+    ts.forEach(function (t, i) {
+      var l = el('label', 'check-row' + (t.text.trim() ? '' : ' off')); var r = el('input'); r.type = 'radio'; r.name = 'flCkT'; r.value = t.id; r.id = 'flCkT-' + i;
+      r.disabled = !t.text.trim(); r.checked = def && t.id === def.id;
+      r.addEventListener('change', function () { flow.ck = null; $('#flCkPrompt').value = ''; $('#flCkPromptBox').classList.add('hidden'); flowUpdate(); });
+      var sp = el('span', null, t.label + ' · ' + (t.text.trim() ? '본문 ' + countText(t.text) + (t.at ? ' · 저장 ' + formatDate(t.at) : '') : '(비어 있음)'));
+      l.appendChild(r); l.appendChild(sp); tl.appendChild(l);
+    });
+    var tinfo = el('p', 'status-box'); tinfo.id = 'flCkInfo'; sec.appendChild(tinfo);
+    sec.appendChild(makeBtn('📋 검증 대상 본문만 복사', 'btn sm', function () { var t = curCkTarget(p); if (!t || !t.text.trim()) { toast('검증 대상 본문이 비어 있어요.'); return; } copyOrManual(t.text, '검증 대상 본문'); }));
+    var al = el('label', 'field-label', '검증을 맡길 AI'); al.htmlFor = 'flCkAi'; sec.appendChild(al);
+    var ai = el('select', 'text-input'); ai.id = 'flCkAi';
+    AI_KEYS.forEach(function (k) { var o = el('option', null, AIS[k].name); o.value = k; ai.appendChild(o); });
+    ai.value = projRoleAI(p, 'check'); ai.addEventListener('change', flowUpdate); sec.appendChild(ai);
+    var aw = el('p', 'hint small'); aw.id = 'flCkAiWarn'; sec.appendChild(aw);
+    sec.appendChild(makeBtn('✅ 검증 요청 질문 만들기', 'btn primary block', function () { buildCkPrompt(p, true); }));
+    var pb = el('div', 'hidden'); pb.id = 'flCkPromptBox';
+    var ph = el('div', 'card-head'); var pl = el('label', 'field-label', '검증 요청 질문 (고칠 수 있어요)'); pl.htmlFor = 'flCkPrompt'; ph.appendChild(pl);
+    var pc = el('span', 'counter'); pc.id = 'flCkPromptCount'; ph.appendChild(pc); pb.appendChild(ph);
+    var pt = el('textarea', 'cp-preview'); pt.id = 'flCkPrompt'; pt.rows = 6; pb.appendChild(pt);
+    pt.addEventListener('input', function () { pc.textContent = countText(pt.value); flowUpdate(); });
+    var pin = el('p', 'hint small'); pin.id = 'flCkPromptInfo'; pb.appendChild(pin);
+    var pr = el('div', 'row wrap');
+    pr.appendChild(makeBtn('📋 복사하고 고른 AI 열기 ↗', 'btn primary', function () { var q = ckReady(p); if (q) openAI(ai.value, q); }));
+    pr.appendChild(makeBtn('📋 복사만', 'btn', function () { var q = ckReady(p); if (q) copyOrManual(q, '검증 요청 질문'); }));
+    pb.appendChild(pr); sec.appendChild(pb);
+    box.appendChild(sec);
+    var rs = el('section', 'flow-sec');
+    rs.appendChild(el('h3', null, '📥 검증 결과'));
+    var rl = el('label', 'field-label', 'AI에서 받은 검증 결과'); rl.htmlFor = 'flCkAns'; rs.appendChild(rl);
+    var ans = el('textarea', 'aw-answer'); ans.id = 'flCkAns'; ans.rows = 6; ans.placeholder = '검증 결과를 복사해 여기에 붙여넣으세요.'; rs.appendChild(ans);
+    var r2 = el('div', 'row wrap');
+    r2.appendChild(makeBtn('📥 붙여넣기', 'btn', function () { pasteSafe(ans, '검증 결과'); }));
+    r2.appendChild(makeBtn('💾 검증 결과 저장', 'btn primary', function () {
+      if (!ans.value.trim()) { toast('AI에서 받은 검증 결과를 붙여넣으세요.'); return; }
+      var t = flow.ck && flow.ck.target ? flow.ck.target : curCkTarget(p);
+      if (!t) { toast('검증 대상을 고르세요.'); return; }
+      var pp = findProject(p.id) || p;
+      var id = saveRv({ id: null, openedAt: 0 }, { kind: 'check', scope: 'p:' + p.id + ':' + (t.id === 'final' ? 'final' : 'script'), ai: ai.value,
+        target: t.id === 'final' ? 'final' : /^syn:/.test(t.id) ? 'synth' : t.id.replace(':', '-'), targetLabel: t.label.replace(/^\S+\s/, ''), targetText: t.text,
+        question: '', prompt: $('#flCkPrompt').value, answer: ans.value, memo: '', projectName: pp.name, channel: pp.channel });
+      if (!id) return;
+      var saved = ans.value; ans.value = '';
+      toast('💾 검증 결과를 받아 저장했어요. AI의 참고 의견이며 사실로 확정된 것은 아니에요.');
+      afterReviewChange(); renderFlow();
+      if (extractUrls(saved).length) setTimeout(function () { if (confirm('검증 결과에 인터넷 주소가 있어요.\n출처 관리에 ‘미확인’으로 넣을 주소를 고를까요?')) importUrls([saved], 'p:' + p.id + ':script', { projectName: pp.name, channel: pp.channel }); }, 0);
+    }));
+    rs.appendChild(r2);
+    var last = el('div', 'flow-last'); last.id = 'flCkLast'; rs.appendChild(last);
+    box.appendChild(rs);
+  }
+  function curCkTarget(p) {
+    var r = $('#flCkTargets input:checked'); if (!r) return null;
+    return flowCheckTargets(p).find(function (t) { return t.id === r.value; }) || null;
+  }
+  function buildCkPrompt(p, show) {
+    var t = curCkTarget(p);
+    if (!t || !t.text.trim()) { toast('검증 대상 본문이 비어 있어요. 질문을 만들지 않았어요.'); return ''; }
+    var pp = findProject(p.id) || p;
+    var q = CHX.buildCheckPrompt(projChannelInfo(pp).ch, { label: t.label.replace(/^\S+\s/, ''), text: t.text, kind: t.kind });
+    flow.ck = { sig: t.id + '|' + textSig(t.text), target: t };
+    $('#flCkPrompt').value = q; $('#flCkPromptCount').textContent = countText(q);
+    $('#flCkPromptBox').classList.remove('hidden');
+    if (show) toast('✅ 검증 요청 질문을 만들었어요. 본문 ' + countText(t.text) + '이 들어 있어요.');
+    flowUpdate();
+    return q;
+  }
+  // 보내기 전 확인: 대상이 바뀌었으면 새로 만들고, 본문이 빠졌으면 알림
+  function ckReady(p) {
+    var t = curCkTarget(p);
+    if (!t || !t.text.trim()) { toast('검증 대상 본문이 비어 있어요.'); return ''; }
+    var q = $('#flCkPrompt').value;
+    if (!flow.ck || flow.ck.sig !== t.id + '|' + textSig(t.text) || !q.trim()) { q = buildCkPrompt(p, false); toast('검증 대상 내용에 맞게 질문을 새로 만들었어요.'); }
+    if (q.indexOf(t.text.trim()) < 0 && !confirm('질문에 검증 대상 본문이 빠져 있어요.\n(질문을 고치다 지운 것 같아요)\n그래도 보낼까요?')) return '';
+    return q;
+  }
+  function updateCheck(p) {
+    var t = curCkTarget(p), info = $('#flCkInfo');
+    if (!info) return {};
+    info.className = 'status-box' + (t && t.text.trim() ? '' : ' warn');
+    info.textContent = t && t.text.trim() ? '검증 대상: ' + t.label.replace(/^\S+\s/, '') + ' · 본문 ' + countText(t.text) + (t.at ? ' · 저장 ' + formatDate(t.at) : '') : '⚠️ 검증할 본문이 없어요. 대본 단계에서 답변을 저장하거나 최종 대본을 넣은 뒤 다시 오세요.';
+    var ai = $('#flCkAi').value, w = [];
+    if (t && t.ai && t.ai === ai) w.push('💡 이 내용을 쓴 AI(' + AIS[ai].name + ')로 검증하고 있어요. 다른 AI로 교차 검증하면 실수를 찾기 더 좋아요.');
+    else if (ai === projRoleAI(p, 'script')) w.push('💡 대본 작성 AI와 같은 AI예요. 다른 AI로 검증하면 더 좋아요.');
+    $('#flCkAiWarn').textContent = w.join(' ');
+    var q = $('#flCkPrompt').value, pin = $('#flCkPromptInfo');
+    if (q && t) {
+      var inc = q.indexOf(t.text.trim()) >= 0;
+      var stale = !flow.ck || flow.ck.sig !== t.id + '|' + textSig(t.text);
+      pin.textContent = stale ? '⚠️ 검증 대상이 바뀌었어요. 보낼 때 질문을 새로 만들어요.' : inc ? '✅ 질문에 검증 대상 본문(' + countText(t.text) + ')이 [검증 대상 시작]~[끝] 표시와 함께 들어 있어요. 질문 전체 ' + countText(q) + '.' : '⚠️ 질문에서 검증 대상 본문이 빠졌어요.';
+    }
+    var list = projChecks(p), last = $('#flCkLast'); last.innerHTML = '';
+    if (list.length) {
+      var r = list[0];
+      last.appendChild(el('p', 'status-box ok', '📥 검증 결과를 받아 저장했어요 (' + list.length + '개 · 최근 ' + formatDate(r.updatedAt) + ', ' + RV_AI[r.ai] + ', 대상: ' + (r.targetLabel || '') + '). AI의 참고 의견이며 사실이 확인된 것은 아니에요. 공식 자료로 직접 확인하고, 직접 확인한 출처만 ‘출처 확인 완료’로 바꾸세요.'));
+      var row = el('div', 'row wrap');
+      row.appendChild(makeBtn('👀 최근 결과 보기', 'btn sm', function () { viewText('최근 검증 결과', r.answer, '검증 결과'); }));
+      row.appendChild(makeBtn('🔗 주소를 출처로', 'btn sm', function () { importUrls([r.answer], r.scope, { projectName: p.name, channel: p.channel }); }));
+      row.appendChild(makeBtn('📚 출처 관리', 'btn sm', function () { showTab('compare', true); showRv('sources'); }));
+      last.appendChild(row);
+    }
+    return { has: !!(t && t.text.trim()), built: !!q, saved: list.length };
+  }
+
+  // ---- 최종 단계 ----
+  function buildFinal(p, st, box) {
+    box.appendChild(guideBox());
+  }
+
+  // ---- 상태 고치기 (입력 중인 칸은 건드리지 않음) ----
+  function flowUpdate() {
+    var p = findProject(currentProject);
+    if (!p || !projMode(p) || currentTab !== 'project') return;
+    var st = stageOf(p), key = p.id + '/' + st.id;
+    if (flow.key !== key) return;
+    var list = stagesOf(p), idx = list.findIndex(function (x) { return x.id === st.id; }), nx = list[idx + 1];
+    var nextTxt = nx ? '‘저장하고 다음 단계’를 눌러 ' + nx.no + ' ' + nx.title + '(으)로 가세요.' : '';
+    if (st.kind === 'ask') {
+      var qta = $('#flQ');
+      if (qta && document.activeElement !== qta && qta.value !== state.question) qta.value = state.question;
+      $('#flQCount').textContent = countText(state.question);
+      var b = buildStageQuestion(p, st);
+      $('#flQMeta').textContent = '질문 ' + countText(state.question) + ' · 포함된 자료: ' + b.used.join(', ') + (state.question !== b.text && state.question.trim() ? ' (직접 고친 질문)' : '');
+      var fx = $('#flFixed'); fx.innerHTML = '';
+      var tp = projTopic(p).title;
+      var tn = $('#flTopicNow');
+      if (tn) tn.textContent = tp ? '지금 주제: ' + tp + (projTopic(p).topic ? ' (' + ST_LABEL[projTopic(p).topic.status] + ')' : '') : '아직 주제를 정하지 않았어요. AI에게 추천받은 뒤 아래에서 정하세요.';
+      fx.appendChild(el('li', null, '✅ 채널 제작 규칙 (고정 문구 포함)'));
+      fx.appendChild(el('li', tp ? '' : 'miss', tp ? '✅ 콘텐츠 주제: ' + tp : (st.slot === 'plan' ? 'ℹ️ 콘텐츠 주제: 이 단계에서 정해요' : '⚠️ 콘텐츠 주제 없음')));
+      if (st.slot === 'plan') { var g = topicGroups(p.channel, p.dupOther), n = topicCount(g); fx.appendChild(el('li', null, n ? '✅ 기존 제작 목록 ' + n + '개 (제작 완료·제작 중·제작 예정) + 중복 제외 지시' : 'ℹ️ 기존 제작 목록 없음 (중복 제외 지시는 들어가요)')); }
+      var miss = askMissing(p, st), w = $('#flWarn');
+      w.textContent = miss.length ? '⚠️ ' + miss.join(' ') : ''; w.classList.toggle('hidden', !miss.length);
+      var main = projRoleAI(p, st.role), showAll = st.ais === 'all' || !!flow.more[key];
+      var firstEmpty = null, shown = 0, answered = 0;
+      AI_KEYS.forEach(function (k) {
+        var card = $('#flCard-' + k); if (!card) return;
+        var has = !!(state.answers[k] || '').trim();
+        var vis = showAll || k === main || has;
+        card.classList.toggle('hidden', !vis);
+        if (vis) { shown++; if (has) answered++; else if (!firstEmpty) firstEmpty = k; }
+        var ta = $('#flA-' + k);
+        if (ta && document.activeElement !== ta && ta.value !== (state.answers[k] || '')) ta.value = state.answers[k] || '';
+        var slNow = (findProject(p.id) || p).steps[st.slot];
+        var stl = $('#flS-' + k);
+        stl.textContent = savedLine(state.answers[k], has ? slNow.ansAt[k] || slNow.updatedAt : 0) + (has && slNow.answers[k] !== state.answers[k] ? ' · 저장 중…' : '');
+        stl.classList.toggle('ok', has);
+      });
+      var more = $('#flMore'); if (more) more.textContent = flow.more[key] ? '－ 다른 AI 칸 접기' : '＋ 다른 AI 답변도 받기 (선택)';
+      if (st.slot === 'plan' && !tp) setGuide(answered ? '추천받은 주제 중 하나를 위 ‘주제 정하기’ 칸에 적고 ‘중복 확인하고 이 주제로 정하기’를 누르세요.' : '‘질문 복사하고 ' + AIS[firstEmpty || main].name + ' 열기’를 눌러 주제 추천을 받고, 답변을 복사해 아래 칸에 붙여넣으세요.', answered ? '주제를 정한 뒤 ' + nextTxt : '답변을 붙여넣으면 자동 저장돼요.');
+      else if (firstEmpty && !answered) setGuide('‘질문 복사하고 ' + AIS[firstEmpty].name + ' 열기’를 누르세요. ' + AIS[firstEmpty].name + '에 붙여넣어 보낸 뒤, 받은 답변을 복사해 아래 ' + AIS[firstEmpty].name + ' 칸에 붙여넣으세요.', '답변이 저장되면 ' + (st.ais === 'all' ? '다른 AI도 같은 방법으로 받아 주세요.' : nextTxt));
+      else if (firstEmpty) setGuide(AIS[firstEmpty].name + ' 답변도 받아 붙여넣으세요. (받지 않아도 다음 단계로 갈 수 있어요)', nextTxt);
+      else setGuide('답변이 저장됐어요.' + (answered > 1 && $('#flSynOpt') ? ' 필요하면 아래 ‘답변 종합(선택)’을 쓰세요.' : ''), nextTxt);
+      if ($('#flSoPick')) updateSynth(p, st, 'flSo', false);
+    } else if (st.kind === 'synth') {
+      var r = updateSynth(p, st, 'flSy', true);
+      if (!r.n) setGuide('이 단계에서 종합할 답변이 없어요. ‘‹ 이전 단계’로 가서 AI 답변을 받아 주세요.', '');
+      else if (!r.saved) setGuide((!$('#flSyPromptBox').classList.contains('hidden') ? '‘복사하고 고른 AI 열기’로 종합을 부탁한 뒤, 받은 결과를 아래 칸에 붙여넣고 ‘종합 결과 저장’을 누르세요.' : '종합할 답변을 확인하고 ‘종합 요청 질문 만들기’를 누르세요.') + (r.n === 1 ? ' (답변이 하나라 건너뛰어도 돼요)' : ''), '종합 결과를 저장한 뒤 ' + nextTxt);
+      else setGuide('종합 결과가 저장됐어요.', nextTxt);
+    } else if (st.kind === 'check') {
+      var c = updateCheck(p);
+      if (!c.has) setGuide('검증할 본문이 없어요. 대본 단계에서 답변을 저장해 주세요.', '');
+      else if (!c.built) setGuide('검증할 대상을 확인하고 ‘검증 요청 질문 만들기’를 누르세요.', '질문을 AI에 보내고 받은 결과를 붙여넣어 저장하세요.');
+      else if (!c.saved) setGuide('‘복사하고 고른 AI 열기’로 검증을 부탁한 뒤, 받은 결과를 아래 칸에 붙여넣고 ‘검증 결과 저장’을 누르세요.', '저장한 뒤 ' + nextTxt);
+      else setGuide('검증 결과가 저장됐어요. 고칠 점은 최종 대본에 반영하세요.', nextTxt);
+    } else {
+      var fin = (findProject(p.id) || p);
+      var hasFin = !!fin.steps.final.finalText.trim();
+      if (!hasFin) setGuide('A에서 ‘최종 대본 요청 질문 만들기’ → AI에 보내기 → 받은 대본을 B ‘📜 최종 대본’ 칸에 붙여넣으세요. 자동 저장돼요.', '저장되면 ‘TXT 다운로드’나 ‘전체 복사’를 누르세요.');
+      else if (!fin.txtAt) setGuide('최종 대본이 저장됐어요. ‘⬇️ TXT 다운로드’ 또는 ‘전체 복사’를 누르세요.', '영상을 실제로 만든 뒤 채널 주제 목록에서 직접 ‘제작 완료’를 누르세요.');
+      else setGuide('대본 작업을 마쳤어요. (TXT 받음 ' + formatDate(fin.txtAt) + ')', '영상을 실제로 만든 뒤 채널 주제 목록에서 직접 ‘제작 완료’를 누르세요.');
+    }
+  }
+
+  // ---- 버튼 ----
+  $('#flowPrev').addEventListener('click', function () { stepStage(-1); });
+  $('#flowNext').addEventListener('click', function () { stepStage(1); });
+  $('#flowTop').addEventListener('click', function () { try { $('#pjHero').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { /* 무시 */ } });
+  $('#flowClassicBtn').addEventListener('click', function () { var p = findProject(currentProject); if (!p) return; flow.classic[p.id] = !flow.classic[p.id]; renderFlow(); });
+  $('#flowModeBtn').addEventListener('click', function () {
+    var p = findProject(currentProject); if (!p) return;
+    showModal({ title: '제작 모드 바꾸기', body: [el('p', null, '저장된 질문·답변·종합·검증·최종 대본은 그대로예요. 안내 순서만 바뀌어요.')],
+      actions: Object.keys(CHX.MODES).map(function (k) { var m = CHX.MODES[k]; return { id: 'modeTo-' + k, label: m.icon + ' ' + m.name, cls: 'btn' + (p.mode === k ? ' primary' : ''), onClick: function () { setTimeout(function () { setMode(findProject(p.id), k); }, 0); } }; })
+        .concat([{ id: 'modeCancel', label: '취소', cls: 'btn ghost' }]) });
+  });
+  $$('[data-flow-mode]').forEach(function (b) { b.addEventListener('click', function () { var p = findProject(currentProject); if (p) setMode(p, b.dataset.flowMode); }); });
+  // 질문·비교 탭의 단계 이동 막대
+  function renderFlowMini() {
+    var p = state.project ? findProject(state.project) : null;
+    var on = !!(p && projMode(p));
+    $$('.flow-mini').forEach(function (m) {
+      m.classList.toggle('hidden', !on);
+      if (!on) return;
+      var st = stageOf(p);
+      if (st && st.slot !== state.step) st = stagesOf(p).find(function (x) { return x.slot === state.step; }) || st;
+      $('.fm-now', m).textContent = st ? '지금 단계: ' + st.no + ' ' + st.title : '';
+    });
+  }
+  $$('.flow-mini [data-fm]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var p = state.project ? findProject(state.project) : null; if (!p) return;
+      currentProject = p.id;
+      if (b.dataset.fm === 'home') { goProjBar(); return; }
+      stepStage(b.dataset.fm === 'next' ? 1 : -1);
+    });
+  });
+  // 채널 화면: 주제 등록 후 바로 제작 / 프로젝트 만들기
+  function addAndThen(next) {
+    var ch = currentChannel, input = $('#topicInput');
+    var title = input.value.replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
+    if (!title) { toast('주제를 입력하세요.'); input.focus(); return; }
+    function go() {
+      var add = addTopics(ch, [title], 'todo');
+      if (!add) { toast('저장하지 못했어요. 지금 목록은 그대로예요.'); return; }
+      input.value = '';
+      if (next === 'start') startTopicProject(ch, add[0].id); else newProject(ch, add[0].id);
+    }
+    var d = dupCheck(title, topicsOf(ch));
+    if (!d.same.length && !d.similar.length) { go(); return; }
+    showModal({ title: d.same.length ? '⚠️ 같은 주제가 이미 있어요' : 'ℹ️ 비슷한 주제가 있어요', body: [el('p', null, '‘' + title + '’'), infoList(dupLines(d)), el('p', 'hint small', '앱은 제목 글자만 비교해요. 등록할지 정해 주세요.')],
+      actions: [{ id: 'dupAddGo', label: '그래도 등록', cls: 'btn primary', onClick: function () { setTimeout(go, 0); } }, { id: 'dupCancel2', label: '등록 안 함', cls: 'btn ghost' }] });
+  }
+  $('#topicAddStart').addEventListener('click', function () { addAndThen('start'); });
+  $('#topicAddProject').addEventListener('click', function () { addAndThen('project'); });
+
+  // ‘지금 단계’ 줄이 상단 바 아래에 붙도록 상단 바 높이를 CSS에 알려 줌
+  function syncTopH() { var t = $('.topbar'); if (t) document.documentElement.style.setProperty('--top-h', t.offsetHeight + 'px'); }
+  syncTopH(); window.addEventListener('resize', syncTopH);
+  // 키보드가 열려 화면이 줄어들면 입력 중인 칸이 가려지지 않게 보이는 곳으로
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', function () {
+      var f = document.activeElement;
+      if (!f || !/^(TEXTAREA|INPUT|SELECT)$/.test(f.tagName)) return;
+      var r = f.getBoundingClientRect(), vh = window.visualViewport.height;
+      if (r.bottom > vh - 8 || r.top < 0) { try { f.scrollIntoView({ block: 'center' }); } catch (e) { /* 무시 */ } }
+    });
   }
 
   // ---------- 다른 탭과 동기화 ----------
