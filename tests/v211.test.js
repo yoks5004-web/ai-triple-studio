@@ -349,6 +349,40 @@ function seedTopics(now) {
       await t2.close();
     }
 
+    // ===== 7-2. 저장된 프로젝트에만 있는 주제도 같은 제목 다시 등록 막기 =====
+    {
+      const c7 = await newCtx(b); const g = await open(c7);
+      await addTopicStart(g, 'cooking-shorts', '예시 프로젝트 주제');
+      const gpid = await curPid(g);
+      // 주제 목록에서만 빠지고 프로젝트에는 남은 상태(예전 데이터·삭제한 주제) 재현
+      await g.goto(BASE + '#home'); await sleep(800);
+      await g.evaluate(() => { const d = JSON.parse(localStorage.getItem('ats.topics.v1')); d.byCh['cooking-shorts'] = d.byCh['cooking-shorts'].filter(t => t.title !== '예시 프로젝트 주제'); d._rev++; localStorage.setItem('ats.topics.v1', JSON.stringify(d)); });
+      await g.goto(BASE + '#channel/cooking-shorts'); await g.reload(); await sleep(400);
+      const n0 = (await topics(g, 'cooking-shorts')).length;
+      rec('(준비) 주제 목록에는 없고 저장된 프로젝트에만 있음', !(await topics(g, 'cooking-shorts')).some(t => t.title === '예시 프로젝트 주제') && !!(await proj(g, gpid)));
+      await g.fill('#topicInput', '#예시  프로젝트-주제!'); await g.click('#topicAddBtn'); await sleep(300);
+      rec('직접 추가: 프로젝트에만 있는 같은 제목(띄어쓰기·특수문자·해시태그 차이)도 등록 막음 · 프로젝트 열기 안내', await g.isVisible('#dupPick') && (await g.textContent('#dupPick')).includes('저장된 프로젝트') && (await g.textContent('#modalBody')).includes('저장된 프로젝트에만 있음'));
+      await g.click('#dupPick'); await sleep(500);
+      rec('‘저장된 프로젝트 열기’ → 그 프로젝트가 열림 · 주제는 추가되지 않음', (await curPid(g)) === gpid && (await topics(g, 'cooking-shorts')).length === n0);
+      await g.goto(BASE + '#channel/cooking-shorts'); await sleep(300);
+      await g.fill('#topicInput', '예시 프로젝트 주제'); await g.click('#topicAddStart'); await sleep(300);
+      rec('추가하고 바로 제작: 같은 제목이면 등록하지 않고 저장된 프로젝트로', await g.isVisible('#dupUseOld') && (await g.textContent('#dupUseOld')).includes('저장된 프로젝트'));
+      await closeModal(g);
+      await g.click('#topicBulkBtn'); await sleep(150);
+      await g.fill('#bulkText', '예시 프로젝트 주제\n완전히 새 주제 하나'); await g.click('#bulkNext'); await sleep(200);
+      rec('여러 주제 등록: 프로젝트에만 있는 같은 제목은 선택 불가', await g.$eval('#bulk-0', e => e.disabled && !e.checked) && await g.$eval('#bulk-1', e => !e.disabled && e.checked));
+      await closeModal(g);
+      await g.click('#recoOpen'); await sleep(200);
+      await setVal(g, '#recoAns', '1. 예시 프로젝트 주제 | x\n2. 추천 새 주제 | y'); await sleep(600);
+      const rr = await g.$$eval('#recoList label', a => a.map(e => [e.querySelector('input').disabled, e.textContent]));
+      rec('주제 추천: 프로젝트에만 있는 같은 제목은 선택 불가로 표시', rr[0][0] && rr[0][1].includes('저장된 프로젝트에만 있음') && !rr[1][0], JSON.stringify(rr));
+      await g.click('#recoAll'); await sleep(100); await g.click('#recoAdd'); await sleep(400);
+      const tl = await topics(g, 'cooking-shorts');
+      rec('추천 등록 후에도 프로젝트 주제와 같은 제목은 주제 목록에 들어가지 않음', !tl.some(t => t.title === '예시 프로젝트 주제') && tl.some(t => t.title === '추천 새 주제') && tl.length === n0 + 1);
+      rec('오류 없음 (프로젝트 주제 중복)', g.errs.length === 0, g.errs.join('|'));
+      await c7.close();
+    }
+
     // ===== 8. 기존 백업 복원 · 새 백업 =====
     {
       await p.click('#nav-saved'); await sleep(200);
@@ -366,6 +400,22 @@ function seedTopics(now) {
       await q2.click('#modalOk').catch(() => {}); await sleep(400); await closeModal(q2);
       const r3 = (await stored(q2, KEY_TP)).byCh;
       rec('같은 백업을 다시 불러와도 주제가 두 번 들어가지 않음', r3['senior-policy'].length === 62);
+      rec('전체 백업에 주제 추천 질문·답변 포함 (채널별)', !!(data.reco && data.reco.byCh['senior-tips'] && data.reco.byCh['senior-tips'].ans.includes('아주 새로운 주제') && data.reco.byCh['senior-tips'].q.includes('새로운 주제 10개')));
+      const rc2 = await stored(q2, KEY_RECO);
+      rec('백업 복원 → 주제 추천 질문·답변도 복원', !!(rc2 && rc2.byCh['senior-tips'] && rc2.byCh['senior-tips'].ans === data.reco.byCh['senior-tips'].ans && rc2.byCh['senior-tips'].q === data.reco.byCh['senior-tips'].q));
+      await q2.goto(BASE + '#channel/senior-tips'); await sleep(400);
+      if (await q2.isVisible('#recoOpen')) { await q2.click('#recoOpen'); await sleep(200); }
+      rec('복원한 추천 답변이 채널 화면에 그대로 보임', (await q2.inputValue('#recoAns')) === data.reco.byCh['senior-tips'].ans);
+      // 지금 추천 기록이 있는 채널은 덮어쓰지 않음
+      const c6 = await newCtx(b); const q6 = await open(c6, '#saved');
+      await q6.evaluate(() => localStorage.setItem('ats.reco.v1', JSON.stringify({ v: 1, byCh: { 'senior-tips': { q: '지금 질문', qAuto: '', qSig: '', ans: '1. 지금 답변 | x', at: Date.now(), open: true } } })));
+      await q6.reload(); await sleep(300);
+      await q6.setInputFiles('#importFile', bp); await sleep(400);
+      const pv = await q6.textContent('#modalBody');
+      await q6.click('#modalOk'); await sleep(400); await closeModal(q6);
+      const rc6 = (await stored(q6, KEY_RECO)).byCh;
+      rec('복원할 때 지금 추천 기록은 바꾸지 않음 (기록 없는 채널만 더함) · 미리보기 안내', rc6['senior-tips'].ans === '1. 지금 답변 | x' && !!rc6['salary-lab'] && pv.includes('지금 것 유지'), pv.slice(0, 120));
+      await c6.close();
       // 2.1 형식(추천 저장 키 없음) 백업도 그대로
       const old = JSON.parse(JSON.stringify(data)); delete old.reco;
       const op = path.join(OUT, 'v211-old-backup.json'); fs.writeFileSync(op, JSON.stringify(old));
