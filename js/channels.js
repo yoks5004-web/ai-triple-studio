@@ -464,11 +464,11 @@
     if (!ans.length) return '';
     var names = ans.map(function (a) { return s(a.name); }).join(', ');
     var head = ['너는 여러 AI의 답변을 비교·검토하는 꼼꼼한 편집자야.',
-      '아래는 같은 질문에 대한 AI 답변 ' + ans.length + '개(' + names + ')야. 요청 방식: ' + m.title];
+      '아래는 같은 질문에 대한 AI 답변 ' + ans.length + '개(' + names + ')야. 요청 방식: ' + synthTitle(m.id, ans.length)];
     if (s(o.topic)) head.push('주제: ' + s(o.topic));
     var blocks = [head, ['[원래 질문]', s(o.question) || '(질문 없음)'], rulesBlock(ch)];
     ans.forEach(function (a, i) { blocks.push(['[답변 ' + (i + 1) + ': ' + s(a.name) + ']', s(a.text)]); });
-    blocks.push(['[요청]'].concat(m.lines));
+    blocks.push(['[요청]'].concat(synthLines(m, ans.length)));
     var focus = checkFocus(ch);
     if (focus.length) blocks.push(['[이 채널에서 특히 살펴볼 점]'].concat(focus.map(function (f) { return '- ' + f; })));
     blocks.push(['[반드시 지킬 것]',
@@ -523,6 +523,196 @@
     return join(blocks);
   }
 
+  // 답변 개수에 맞는 종합 방식 이름 (답변이 1~2개인데 "세 AI"라고 쓰지 않음)
+  var NUM_WORD = { 2: '두', 3: '세' };
+  function synthTitle(id, n) {
+    var m = synthMode(id) || SYNTH_MODES[0];
+    n = typeof n === 'number' && n > 0 ? n : 3;
+    if (m.id === 'merge') return n === 1 ? '답변의 장점과 고칠 점 정리 (답변 1개)' : (NUM_WORD[n] || n + '개') + ' AI 답변의 장점만 모으기';
+    if (m.id === 'diff' && n === 1) return '공통점과 차이점 분석 (답변 1개: 장단점 분석)';
+    if (m.id === 'pick' && n === 1) return '가장 적합한 답변 선정 요청 (답변 1개: 적합성 평가)';
+    return m.title;
+  }
+  function synthLines(m, n) {
+    if (n !== 1) return m.lines;
+    if (m.id === 'merge') return ['- 이 답변에서 좋은 부분과 고쳐야 할 부분을 나눠서 정리해 줘.'];
+    if (m.id === 'diff') return ['- 비교할 다른 답변이 없으니, 이 답변의 강점과 약점, 빠진 내용을 정리해 줘.'];
+    if (m.id === 'pick') return ['- 이 답변이 원래 질문과 채널 제작 규칙에 얼마나 맞는지 평가하고, 고쳐야 할 점을 적어 줘.'];
+    return m.lines;
+  }
+
+  // ---------- 5단계: 최종 대본 제작 요청 ----------
+  // 기본 채널의 최종 대본 구성 (채널 설정의 '최종 대본 구성 항목'이 비어 있을 때만 사용)
+  //  · 고정 문구(마지막 줄·촬영 표기)는 여기에 쓰지 않고 채널 설정에서 가져옴 → 사용자가 고친 규칙을 덮어쓰지 않음
+  var FINAL_FORMATS = {
+    'senior-tips': { items: ['유튜브 제목', '약 50초 분량', '장면별 자막', '내레이션', '쉬운 설명', '실생활 적용 방법', '주의사항', '설명란', '해시태그'],
+      notes: ['어려운 말 없이 초등학생도 이해할 수 있게 써 줘.'] },
+    'senior-policy': { items: ['유튜브 제목', '약 50초 분량', '장면별 자막', '내레이션', '지원 대상', '지원 금액', '신청 방법', '신청 기간', '주의사항', '공식 출처', '설명란', '해시태그'],
+      notes: ['확정된 정책과 예정 정책을 구분해 [확정] / [예정]으로 표시해 줘.', '확인되지 않은 정보는 확정적으로 표현하지 말고 [확인 필요]로 표시해 줘.'] },
+    'salary-lab': { items: ['유튜브 제목', '50~60초 분량', '경제용어의 뜻', '쉬운 예시', '실생활 적용', '주의사항', '장면별 자막', '내레이션', '설명란', '해시태그'],
+      notes: ['숫자·세금·금융 제도는 기준 시점을 밝히고, 확실하지 않으면 [확인 필요]로 표시해 줘.'] },
+    'cooking-shorts': { items: ['유튜브 제목', '약 50초 분량', '재료와 정확한 계량', '조리 순서', '장면별 자막', '내레이션', '촬영 방법', '설명란', '해시태그'],
+      notes: ['5분 이내로 조리할 수 있게 써 줘.'] },
+    'history-shorts': { items: ['유튜브 제목', '썸네일 문구', '40~50초 분량', '후킹', '배경', '전개', '정리', '엔딩', '장면별 영상 구성', '내레이션', '자막', '역사적 근거', '설명란', '해시태그'],
+      notes: ['역사적 사실과 추측(야사·전설)을 구분해 줘.'] },
+    'audio-drama': { items: ['작품 제목', '등장인물', '등장인물별 대사', '내레이션', '지문', '사건 전개', '완결된 결말', '약 50분 낭독 목표'],
+      notes: ['전체 완결본 먼저 작성 → 사용자 승인 → 회차별 분할 제작', '사용자 승인 전에는 임의로 회차별 분할 제작을 진행하지 마. 이번에는 처음부터 결말까지 이어지는 전체 완결본만 써 줘.'] }
+  };
+  function finalFormatDefault(ch) {
+    if (!ch) return null;
+    return FINAL_FORMATS[ch.builtin] || FINAL_FORMATS[ch.id] || null;
+  }
+  // 채널 설정 화면의 안내(예시)용 기본 구성 글
+  function finalFormatText(ch) {
+    var f = finalFormatDefault(ch);
+    return f ? f.items.join('\n') : '';
+  }
+  function finalItems(ch) {
+    if (rawLines(ch.finalFormat).length) return { items: rawLines(ch.finalFormat).map(function (l) { return l.trim(); }), notes: [], source: 'channel' };
+    var f = finalFormatDefault(ch);
+    if (f) return { items: f.items.slice(), notes: f.notes.slice(), source: 'default' };
+    // 새 채널: 채널 설정으로 구성
+    var items = ['유튜브 제목'];
+    if (s(ch.length)) items.push(s(ch.length).replace(/\s*\(.*\)$/, '') + ' 분량');
+    if (ch.format === 'audio') items = ['작품 제목', '등장인물', '등장인물별 대사', '내레이션', '지문', '완결된 결말'].concat(items.slice(1));
+    else items.push('장면별 자막', '내레이션');
+    if (s(ch.descRule)) items.push('설명란');
+    if (s(ch.hashtagRule)) items.push('해시태그');
+    return { items: items, notes: [], source: 'auto' };
+  }
+
+  // o: { topic, rules: bool, items: [{ label, text }], extra }
+  function buildFinalPrompt(ch, o) {
+    o = o || {};
+    if (!ch) return '';
+    var name = s(ch.name) || '새 채널';
+    var word = formatWord(ch);
+    var fiction = isFiction(ch);
+    var fm = finalItems(ch);
+    var topic = s(o.topic);
+    var blocks = [];
+    var head = ['너는 "' + name + '" 채널의 ' + word + ' 작가야. 아래 자료를 바탕으로 최종 대본을 완성해 줘.'];
+    if (topic) head.push(topicLabel(ch) + ': ' + topic);
+    blocks.push(head);
+    if (o.rules !== false) {
+      var rb = rulesBlock(ch)
+        .concat(labeled('내레이션 말투', ch.tone))
+        .concat(labeled('자막 규칙', ch.subtitle))
+        .concat(labeled('설명란 규칙', ch.descRule))
+        .concat(labeled('해시태그 규칙', ch.hashtagRule));
+      blocks.push(rb);
+    }
+    blocks.push(['[최종 대본 구성]', '아래 항목을 빠짐없이 넣어 줘.'].concat(fm.items.map(function (x) { return '- ' + x; })).concat(fm.notes.map(function (x) { return '- ' + x; })));
+    var shoot = s(ch.shooting);
+    var form = ['[작성 형식]',
+      '- 각 항목은 \'## 항목 이름\' 줄로 시작해 줘. (예: ## ' + fm.items[0] + ')'];
+    if (fiction) form.push('- 대본은 줄 앞에 \'내레이션:\', \'[지문]\', \'인물 이름: "대사"\'를 붙여 구분해 줘.');
+    else form.push('- 대본은 장면마다 \'자막:\'과 \'내레이션:\'으로 시작하는 줄을 나눠 써 줘.');
+    if (shoot && o.rules === false) form.push('- 촬영 방법: ' + rawLines(shoot).map(function (l) { return l.trim(); }).join(' / '));
+    form.push('- 제목·설명란·해시태그·출처처럼 대본 밖의 항목은 먼저 쓰고, \'## 대본\' 항목을 맨 마지막에 둬.');
+    if (s(ch.lastLine)) form.push('- 대본의 마지막 줄은 반드시 다음 문구 그대로: ' + s(ch.lastLine));
+    form.push('- 참고 자료에 없는 새로운 사실·수치·출처를 지어내지 마. 확인되지 않은 내용은 [확인 필요]로 표시해 줘.');
+    form.push('- 그림이나 영상 파일은 만들지 말고, 글(텍스트)로만 써 줘.');
+    if (ch.verify) form.push('- ' + NO_FAKE_VERIFY);
+    blocks.push(form);
+    var items = (o.items || []).filter(function (r) { return r && s(r.text); });
+    if (items.length) {
+      var ib = ['[참고 자료]', '아래는 이전 단계에서 모은 자료야. 참고만 하고, 틀린 내용이 있으면 고쳐 줘. (\'출처 확인 완료\'는 사용자가 직접 확인한 출처, 그 밖의 상태는 아직 확인되지 않은 출처야.)'];
+      items.forEach(function (r) { ib.push(''); ib.push('■ ' + (s(r.label) || '자료')); ib.push(s(r.text)); });
+      blocks.push(ib);
+    }
+    if (s(o.extra)) blocks.push(['[추가 요청]', s(o.extra)]);
+    var last = ['[마지막 확인]'];
+    if (fiction) last.push('- 이번에는 회차별로 나누지 말고 전체 완결본만 써 줘. 분할은 사용자가 승인한 뒤에 따로 요청할게.');
+    if (shoot) last.push('- 촬영 지시 표기를 그대로 지켜 줘: ' + rawLines(shoot).map(function (l) { return l.trim(); }).join(' / '));
+    if (s(ch.lastLine)) last.push('- 대본의 마지막 줄은 반드시 다음 문구 그대로: ' + s(ch.lastLine));
+    if (last.length > 1) blocks.push(last);
+    return join(blocks);
+  }
+
+  // ---------- 5단계: 완성 대본 나누기 (부분 복사용) ----------
+  // 항목이 분명하게 구분된 경우에만 값을 돌려줌. 구분이 안 되면 빈 값 → 전체 복사만
+  var SEC_KIND = [
+    ['title', /^(유튜브\s*|영상\s*|작품\s*)?제목(\s*후보)?$/],
+    ['desc', /^(유튜브\s*|영상\s*)?설명(란|글)?$/],
+    ['hashtags', /^해시\s*태그$/],
+    ['narration', /^(내레이션|나레이션)(\s*대본)?$/],
+    ['subtitles', /^(장면별\s*)?자막$/]
+  ];
+  function secKind(name) {
+    var n = name.replace(/\s+/g, ' ').trim();
+    for (var i = 0; i < SEC_KIND.length; i++) if (SEC_KIND[i][1].test(n)) return SEC_KIND[i][0];
+    return '';
+  }
+  // 줄이 항목 제목이면 이름을, 아니면 null
+  function headingOf(line) {
+    var t = line.trim(), m;
+    if ((m = /^#{1,6}\s+(.+?)\s*#*$/.exec(t))) return m[1].replace(/^\*\*|\*\*$/g, '').replace(/[:：]$/, '').trim();
+    if ((m = /^【\s*(.+?)\s*】\s*[:：]?$/.exec(t))) return m[1];
+    if ((m = /^\*\*\s*(.+?)\s*\*\*\s*[:：]?$/.exec(t))) return m[1].replace(/[:：]$/, '').trim();
+    if ((m = /^(?:■|▶|●)\s*(.+?)\s*[:：]?$/.exec(t)) && m[1].length <= 20) return m[1];
+    if ((m = /^\[\s*(.+?)\s*\]\s*[:：]?$/.exec(t)) && secKind(m[1])) return m[1];
+    if ((m = /^(.{1,12}?)\s*[:：]$/.exec(t)) && secKind(m[1])) return m[1];
+    return null;
+  }
+  var LINE_PREFIX = { narration: /^\s*[-*•]?\s*(?:\*\*)?(?:내레이션|나레이션|NA)(?:\*\*)?\s*[:：]\s*(.*\S)\s*$/, subtitles: /^\s*[-*•]?\s*(?:\*\*)?자막(?:\*\*)?\s*[:：]\s*(.*\S)\s*$/ };
+  function parseScript(text) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var secs = [], cur = null;
+    lines.forEach(function (l) {
+      var h = headingOf(l);
+      if (h !== null) { cur = { name: h, kind: secKind(h), lines: [] }; secs.push(cur); return; }
+      if (cur) cur.lines.push(l);
+    });
+    function body(sec) { return sec.lines.join('\n').replace(/^\s*\n|\n\s*$/g, '').trim(); }
+    var out = { title: '', desc: '', hashtags: '', narration: '', subtitles: '', sections: secs.map(function (x) { return x.name; }) };
+    secs.forEach(function (x) { if (x.kind && !out[x.kind] && body(x)) out[x.kind] = body(x); });
+    ['narration', 'subtitles'].forEach(function (k) {
+      var got = [];
+      lines.forEach(function (l) { var m = LINE_PREFIX[k].exec(l); if (m) got.push(m[1]); });
+      if (got.length) out[k] = got.join('\n');
+    });
+    if (!out.hashtags) {
+      var tags = lines.filter(function (l) { return /^\s*(#[^\s#]+\s*){2,}$/.test(l); });
+      if (tags.length) out.hashtags = tags.map(function (l) { return l.trim(); }).join('\n');
+    }
+    if (!out.title) {
+      var t = lines.map(function (l) { return /^\s*(?:\*\*)?(?:유튜브\s*|영상\s*|작품\s*)?제목(?:\*\*)?\s*[:：]\s*(.*\S)\s*$/.exec(l); }).filter(Boolean);
+      if (t.length) out.title = t.map(function (m) { return m[1]; }).join('\n');
+    }
+    return out;
+  }
+
+  // ---------- 5단계: 예상 낭독 시간 (참고용 추정치) ----------
+  //  · 소리 내어 읽는 부분만 셈: 내레이션 줄이 있으면 내레이션(+오디오 드라마는 대사)만, 없으면 제목 줄·[지문]·해시태그를 뺀 전체
+  //  · 공백·문장부호를 뺀 한글·영문·숫자 글자 수 ÷ 1초에 5.5자
+  var READ_CPS = 5.5;
+  function spokenText(text, fiction) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var p = parseScript(text);
+    if (p.narration && !fiction) return p.narration;
+    var keep = [], inMeta = false;
+    lines.forEach(function (l) {
+      var h = headingOf(l);
+      if (h !== null) { var k = secKind(h); inMeta = k === 'title' || k === 'desc' || k === 'hashtags' || k === 'subtitles' || /출처|썸네일|근거|등장인물$|재료/.test(h); return; }
+      if (inMeta) return;
+      var t = l.trim();
+      if (!t || /^\[[^\]]*\]$/.test(t) || /^(#[^\s#]+\s*)+$/.test(t) || LINE_PREFIX.subtitles.test(l)) return;
+      t = t.replace(/^\[[^\]]*\]\s*/, '');
+      var m = /^[-*•]?\s*(?:\*\*)?([^:："]{1,12}?)(?:\*\*)?\s*[:：]\s*(.*)$/.exec(t);
+      if (m) t = m[2];
+      keep.push(t);
+    });
+    return keep.join('\n');
+  }
+  function readTime(text, fiction) {
+    var spoken = spokenText(text, fiction);
+    var chars = spoken.replace(/[^가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9]/g, '').length;
+    var sec = Math.round(chars / READ_CPS);
+    var label = sec < 60 ? '약 ' + sec + '초' : '약 ' + Math.floor(sec / 60) + '분' + (sec % 60 ? ' ' + (sec % 60) + '초' : '');
+    return { chars: chars, seconds: sec, label: label, cps: READ_CPS };
+  }
+
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   window.ATS_CH = {
@@ -543,6 +733,12 @@
     stepById: function (id) { var x = stepById(id); return x ? { id: x.id, task: x.task, no: x.no, title: x.title } : null; },
     buildProjectPrompt: buildProjectPrompt,
     SYNTH_MODES: SYNTH_MODES.map(function (m) { return { id: m.id, title: m.title }; }),
+    synthTitle: synthTitle,
+    buildFinalPrompt: buildFinalPrompt,
+    finalItems: finalItems,
+    finalFormatText: finalFormatText,
+    parseScript: parseScript,
+    readTime: readTime,
     buildSynthPrompt: buildSynthPrompt,
     buildCheckPrompt: buildCheckPrompt,
     checkFocus: checkFocus,

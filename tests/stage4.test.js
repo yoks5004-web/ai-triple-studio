@@ -107,7 +107,7 @@ async function saveSynth(p, ai, answer, memo) {
     const picks = await p.$$eval('#syPick input', es => es.map(e => e.id + ':' + e.checked));
     rec('종합할 답변 목록 = 답변 있는 AI만 (2개)', picks.join() === 'syPick-claude:true,syPick-gemini:true', picks.join());
     const modes = await p.$$eval('#syMode option', es => es.map(e => e.textContent));
-    rec('종합 방식 6가지', modes.length === 6 && modes.includes('세 AI 답변의 장점만 모으기') && modes.includes('공통점과 차이점 분석') && modes.includes('부족한 내용 보완') && modes.includes('잘못된 정보 및 모순 찾기') && modes.includes('가장 적합한 답변 선정 요청') && modes.includes('새로운 통합 답변 작성 요청'));
+    rec('종합 방식 6가지 (답변 2개 → “두 AI”로 표시)', modes.length === 6 && modes.includes('두 AI 답변의 장점만 모으기') && !modes.some(m => m.includes('세 AI')) && modes.includes('공통점과 차이점 분석') && modes.includes('부족한 내용 보완') && modes.includes('잘못된 정보 및 모순 찾기') && modes.includes('가장 적합한 답변 선정 요청') && modes.includes('새로운 통합 답변 작성 요청'));
     await p.selectOption('#syMode', 'diff');
     await p.click('#syBuild'); await sleep(200);
     const q = await p.inputValue('#syPrompt');
