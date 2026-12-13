@@ -1086,3 +1086,25 @@ body.modal-open { overflow: hidden; }
 .pj-review { margin-top: 8px; }
 .pj-review .btn { flex: 1 1 90px; }
 #ckCustom { margin-top: 8px; }
+
+/* ===== 5단계: 최종 대본 · 기록 보관함 · 사용 방법 ===== */
+progress.pg-bar { -webkit-appearance: none; appearance: none; display: block; width: 100%; color: var(--success); }
+progress.pg-bar::-webkit-progress-bar { background: var(--field); border-radius: 999px; }
+progress.pg-bar::-webkit-progress-value { background: var(--success); border-radius: 999px; transition: width .25s; }
+progress.pg-bar::-moz-progress-bar { background: var(--success); border-radius: 999px; }
+.fin-sec { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; min-width: 0; }
+.fin-sec h3 { margin: 0 0 6px; font-size: 1rem; }
+.fn-src .check-row span { word-break: keep-all; overflow-wrap: anywhere; }
+.check-row.off { color: var(--muted); cursor: default; }
+.fn-parts { margin-top: 8px; }
+.fn-versions { margin-top: 10px; }
+.fn-versions summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.view-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: .9rem; }
+.records-card .card-head .btn { flex: none; }
+.rec-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.rec-origin { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+.rec-item.rec-deleted { border-style: dashed; }
+.rec-item.rec-deleted .rec-origin { color: var(--danger, #dc2626); font-weight: 600; }
+.rv-title, .rv-preview { overflow-wrap: anywhere; }
+.guide-steps li { margin-bottom: 6px; }
+@media (max-width: 360px) { .rec-filters { grid-template-columns: 1fr; } }

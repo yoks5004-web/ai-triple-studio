@@ -35,7 +35,7 @@
   var SAFE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
   var PALETTE = ['#16a34a', '#2563eb', '#ca8a04', '#ea580c', '#9333ea', '#db2777', '#0891b2', '#dc2626', '#4f46e5', '#475569'];
   var CH_TEXT = ['name', 'desc', 'emoji', 'age', 'gender', 'field', 'purpose', 'format', 'formatOther', 'length', 'tone', 'structure',
-    'subtitle', 'shooting', 'media', 'mustInclude', 'forbidden', 'lastLine', 'warning', 'descRule', 'hashtagRule', 'custom', 'topicLabel', 'highlights'];
+    'subtitle', 'shooting', 'media', 'mustInclude', 'forbidden', 'lastLine', 'warning', 'descRule', 'hashtagRule', 'custom', 'topicLabel', 'highlights', 'finalFormat'];
   var CH_MAX = { name: 60, emoji: 8, topicLabel: 20, lastLine: 200, formatOther: 40, age: 100, field: 200, length: 200 };
 
   function clip(v, n) { v = typeof v === 'string' ? v.replace(/\r\n/g, '\n') : ''; return v.length > n ? v.slice(0, n) : v; }
@@ -525,6 +525,7 @@
     if (name === 'project') return '#project/' + currentProject;
     if (name === 'projects') return '#projects';
     if (name === 'prompts') return '#prompts';
+    if (name === 'records') return '#records';
     return '#' + name;
   }
 
@@ -542,7 +543,7 @@
       discardChForm();
     }
     $$('.tab-panel').forEach(function (p) { p.classList.toggle('active', p.id === 'tab-' + name); });
-    var navName = ['channel', 'manage', 'chedit', 'project', 'projects', 'prompts'].indexOf(name) >= 0 ? 'home' : name;
+    var navName = ['channel', 'manage', 'chedit', 'project', 'projects', 'prompts'].indexOf(name) >= 0 ? 'home' : name === 'records' ? 'saved' : name;
     $$('.nav-btn').forEach(function (b) {
       var on = b.dataset.tab === navName;
       b.classList.toggle('active', on);
@@ -557,7 +558,8 @@
     if (name === 'project') renderProject();
     if (name === 'prompts') renderPrompts();
     if (name === 'compare') { renderQuestionPreview(); if (typeof renderReview === 'function' && RV) renderReview(); }
-    if (name === 'saved') { refreshSaved(); renderSaved(); renderRecovery(); renderMoveGuide(); }
+    if (name === 'saved') { refreshSaved(); renderSaved(); renderRecovery(); renderMoveGuide(); if (typeof renderRecordsCard === 'function' && SV) renderRecordsCard(); }
+    if (name === 'records') renderRecords();
     window.scrollTo(0, 0);
     var hash = tabHash(name);
     if (location.hash !== hash) {
@@ -584,6 +586,7 @@
     if (m && findProject(m[1])) { currentProject = m[1]; return 'project'; }
     if (h === 'projects' || /^project\//.test(h)) return 'projects';
     if (h === 'prompts') return 'prompts';
+    if (h === 'records') return 'records';
     return TABS.indexOf(h) >= 0 ? h : 'home';
   }
   window.addEventListener('popstate', function () {
@@ -926,7 +929,7 @@
 
   $('#newSession').addEventListener('click', function () {
     if (state.project) { if (!confirm('프로젝트 작업은 프로젝트에 저장되어 있어요.\n프로젝트 밖에서 새 질문을 시작할까요?')) return; writeDraft(); }
-    else if (hasContent(state) && !confirm('현재 작성 중인 내용을 비우고 새로 시작할까요?\n(저장하지 않은 내용은 사라집니다)')) return;
+    else if (hasContent(state) && !confirm('현재 작성 중인 내용을 비우고 새로 시작할까요?\n(저장하지 않은 질문·답변은 사라집니다. 이미 저장한 종합·검증·출처 기록은 저장함 › 기록 보관함에 남아요)')) return;
     state = newDraft();
     clearUndo();
     fillForm();
@@ -1613,7 +1616,10 @@
       { k: 'tone', label: '내레이션 말투', type: 'area', ph: '예) 친근한 존댓말, 쉬운 말' },
       { k: 'structure', label: '대본 구성 방식', type: 'lines', ph: '예) 관심 끌기 → 핵심 → 정리' },
       { k: 'subtitle', label: '자막 작성 규칙', type: 'lines', ph: '예) 한 줄 15자 이내, 핵심 단어 강조' },
-      { k: 'shooting', label: '촬영 방법', type: 'lines', ph: '예) 손만 나오는 탑뷰 촬영' }
+      { k: 'shooting', label: '촬영 방법', type: 'lines', ph: '예) 손만 나오는 탑뷰 촬영' },
+      { k: 'finalFormat', label: '최종 대본 구성 항목', type: 'lines', ph: '예) 유튜브 제목 / 장면별 자막 / 내레이션 / 설명란 / 해시태그 (한 줄에 하나씩)',
+        phFn: function (d) { var t = CHX.finalFormatText(d); return t ? '비워 두면 기본 구성:\n' + t : ''; },
+        hint: '⑤ 최종 대본 제작 요청에 들어가요. 비워 두면 기본 채널은 처음 정한 기본 구성을, 새 채널은 위 설정으로 만든 구성을 써요. 마지막 줄 고정 문구·촬영 표기는 위 항목에서 그대로 가져와요.' }
     ] },
     { id: 'phrases', title: '꼭 넣을 문구·금지 표현', fields: [
       { k: 'mustInclude', label: '필수 포함 문구', type: 'lines', ph: '한 줄에 하나씩', hint: '대본 초안 질문에 “반드시 그대로 넣기”로 들어가요.' },
@@ -1621,7 +1627,7 @@
       { k: 'lastLine', label: '대본 마지막 줄 고정 문구', type: 'text', max: 200, ph: '예) 구독과 좋아요 부탁드려요', hint: '대본 초안 질문에 “마지막 줄은 반드시 이 문구 그대로”로 들어가요. 띄어쓰기까지 그대로 써요.' }
     ] },
     { id: 'verify', title: '사실 검증', fields: [
-      { k: 'verify', label: '사실 검증 필수 채널', type: 'check', hint: '켜면 질문에 [확인 필요] 표시 요청이 들어가요. 앱이 사실을 자동으로 확인하지는 않으며, “검증 완료”로 표시하지 않아요.' },
+      { k: 'verify', label: '사실 검증 필수 채널', type: 'check', hint: '켜면 질문에 [확인 필요] 표시 요청이 들어가요. 이 설정을 켜도 앱이 사실을 확인해 주지는 않아요. 사실 확인은 공식 자료로 직접 하고, 출처 관리에서 직접 확인한 출처만 ‘출처 확인 완료’로 바꾸세요.' },
       { k: 'warning', label: '채널 화면 주의 문구', type: 'area', ph: '예) 금액은 공식 자료로 꼭 확인하세요' }
     ] },
     { id: 'upload', title: '설명란·해시태그', fields: [
@@ -1818,6 +1824,7 @@
     input.id = id;
     input.dataset.k = f.k;
     if (f.ph) input.placeholder = f.ph;
+    if (f.phFn && f.phFn(d)) input.placeholder = f.phFn(d);
     w.appendChild(input);
     if (f.hint) w.appendChild(el('p', 'hint small', f.hint));
     return w;
@@ -1989,9 +1996,11 @@
     data.prompts = { list: PR.data.list };
     RV.reload();
     data.review = { list: RV.data.list };
+    finSave(); SV.reload();
+    data.scripts = { list: SV.data.list };
     downloadJSON(data, 'ai-studio-backup-' + stamp() + '.json');
     var tpN = Object.keys(tpStore.byCh).reduce(function (n, k) { return n + tpStore.byCh[k].length; }, 0);
-    var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 주제 ' + tpN + '개 · 프로젝트 ' + PJ.data.list.length + '개 · 내 프롬프트 ' + PR.data.list.length + '개 · 종합·검증·출처 ' + RV.data.list.length + '개 · 내 파일 > 다운로드)';
+    var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 주제 ' + tpN + '개 · 프로젝트 ' + PJ.data.list.length + '개 · 내 프롬프트 ' + PR.data.list.length + '개 · 종합·검증·출처 ' + RV.data.list.length + '개 · 최종 대본 이전 버전 ' + SV.data.list.length + '개 · 내 파일 > 다운로드)';
     toast(msg);
     setStatus('#backupStatus', 'ok', msg);
   });
@@ -2014,15 +2023,20 @@
   $('#chExportAll').addEventListener('click', function () { exportChannels(null); });
 
   // ---- 파일 고르기 (취소도 알려 줌) ----
-  var pick = { active: false, timer: null, ctx: 'saved' };
+  // 브라우저마다 취소 신호가 다름: cancel 이벤트(최신 크롬·삼성 인터넷) → 없으면 '화면을 떠났다가 돌아왔는데 파일이 없음'으로 판단
+  //  · 선택 창이 열리기 전에 오는 focus 신호는 무시 (잘못된 취소 안내 방지)
+  //  · 파일이 늦게 도착하면(안드로이드 파일 선택기) 취소 안내 뒤라도 그대로 불러오기 진행
+  var pick = { active: false, timer: null, ctx: 'saved', left: false, at: 0 };
   function statusTarget() { return pick.ctx === 'channels' ? '#chBackupStatus' : '#backupStatus'; }
   function startPick(ctx) {
     var input = $('#importFile');
     pick.ctx = ctx;
     pick.active = true;
+    pick.left = false;
+    pick.at = Date.now();
     clearTimeout(pick.timer);
     input.value = '';
-    setStatus(statusTarget(), 'info', '📂 백업 파일을 고르는 중이에요…');
+    setStatus(statusTarget(), 'info', '📂 백업 파일을 고르는 중이에요… 고르지 않고 돌아오면 아무것도 바뀌지 않아요.');
     input.click();
   }
   function pickCancelled() {
@@ -2039,14 +2053,19 @@
   // 그 밖의 브라우저: 화면으로 돌아왔는데 파일이 오지 않으면 취소로 봄
   function pickReturned() {
     if (!pick.active) return;
+    if (!pick.left && Date.now() - pick.at < 1000) return; // 선택 창이 열리기 전의 신호
     clearTimeout(pick.timer);
     pick.timer = setTimeout(function () {
       var input = $('#importFile');
       if (pick.active && !(input.files && input.files.length)) pickCancelled();
-    }, 1500);
+    }, 2500);
   }
+  window.addEventListener('blur', function () { if (pick.active) pick.left = true; });
   window.addEventListener('focus', pickReturned);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') pickReturned(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') { if (pick.active) pick.left = true; }
+    else pickReturned();
+  });
 
   function importFail(msg) {
     toast(msg);
@@ -2081,7 +2100,7 @@
 
   // 백업 파일 해석: 1.0(기록만), 2.0 1단계(기록+채널 정보), 2-1단계(기록+채널 설정), 채널 백업
   function parseBackup(data) {
-    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '', topics = null, projects = [], prompts = [], review = [];
+    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '', topics = null, projects = [], prompts = [], review = [], scripts = [];
     if (Array.isArray(data)) items = data;
     else if (data && typeof data === 'object') {
       if (Array.isArray(data.items)) items = data.items;
@@ -2095,9 +2114,10 @@
       if (data.projects && typeof data.projects === 'object') projects = (normListStore(data.projects, normProject) || { list: [] }).list;
       if (data.prompts && typeof data.prompts === 'object') prompts = (normListStore(data.prompts, normPrompt) || { list: [] }).list;
       if (data.review && typeof data.review === 'object') review = (normListStore(data.review, normReview) || { list: [] }).list;
+      if (data.scripts && typeof data.scripts === 'object') scripts = (normListStore(data.scripts, normVersion) || { list: [] }).list;
     }
     if (topics && !Object.keys(topics.byCh).length) topics = null;
-    if (!items && !chs.length && !topics && !projects.length && !prompts.length && !review.length) return null;
+    if (!items && !chs.length && !topics && !projects.length && !prompts.length && !review.length && !scripts.length) return null;
     var cleanItems = [];
     (items || []).forEach(function (s) {
       if (!s || typeof s !== 'object' || !s.id) return;
@@ -2119,7 +2139,7 @@
     var seen = {};
     chs.forEach(function (c) { var n = normChannel(c); if (n && !seen[n.id]) { seen[n.id] = true; cleanChs.push(n); } });
     var cleanRemoved = normStore({ list: [], removed: removed }).removed;
-    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items, topics: topics ? topics.byCh : {}, projects: projects, prompts: prompts, review: review };
+    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items, topics: topics ? topics.byCh : {}, projects: projects, prompts: prompts, review: review, scripts: scripts };
   }
 
   function topicSig(t) { return JSON.stringify([t.title, t.memo || '', t.status]); }
@@ -2130,7 +2150,7 @@
     var cur = readSaved();
     var byId = {};
     cur.forEach(function (s) { byId[s.id] = s; });
-    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0, newTopics: [], sameTopics: 0, diffTopics: 0, dupTopics: [], newProjects: [], sameProjects: 0, diffProjects: 0, newPrompts: [], samePrompts: 0, diffPrompts: 0, newReview: [], sameReview: 0, diffReview: 0 };
+    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0, newTopics: [], sameTopics: 0, diffTopics: 0, dupTopics: [], newProjects: [], sameProjects: 0, diffProjects: 0, newPrompts: [], samePrompts: 0, diffPrompts: 0, newReview: [], sameReview: 0, diffReview: 0, newScripts: [], sameScripts: 0 };
     parsed.items.forEach(function (s) {
       var c = byId[s.id];
       if (!c) plan.newItems.push(s);
@@ -2176,6 +2196,9 @@
       var ex = rvs.list.find(function (k) { return k.id === x.id; });
       if (!ex) plan.newReview.push(x); else if (JSON.stringify(Object.assign({}, ex, { updatedAt: 0 })) === JSON.stringify(Object.assign({}, x, { updatedAt: 0 }))) plan.sameReview++; else plan.diffReview++;
     });
+    // 최종 대본 이전 버전: 같은 번호가 있으면 건너뜀
+    var svs = SV.read(false) || SV.data;
+    (parsed.scripts || []).forEach(function (x) { if (svs.list.some(function (k) { return k.id === x.id; })) plan.sameScripts++; else plan.newScripts.push(x); });
     return plan;
   }
 
@@ -2268,7 +2291,15 @@
       if (hasRv) rs.appendChild(check('impReview', '새 종합·검증·출처 불러오기', true));
       body.push(rs);
     }
-    if (!hasItems && !hasChs && !hasTopics && !hasPj && !hasPr && !hasRv) {
+    var hasSv = plan.newScripts.length;
+    if ((parsed.scripts || []).length) {
+      var vs = el('div', 'modal-sec');
+      vs.appendChild(el('h3', null, '🕘 최종 대본 이전 버전 ' + parsed.scripts.length + '개'));
+      vs.appendChild(infoList(['새 버전: ' + plan.newScripts.length + '개', plan.sameScripts ? '이미 있는 버전: ' + plan.sameScripts + '개 (건너뜀)' : '']));
+      if (hasSv) vs.appendChild(check('impScripts', '새 이전 버전 불러오기', true));
+      body.push(vs);
+    }
+    if (!hasItems && !hasChs && !hasTopics && !hasPj && !hasPr && !hasRv && !hasSv) {
       var none = '새로 불러올 기록이 없습니다. (이미 모두 있음)';
       toast(none);
       setStatus(statusTarget(), 'info', 'ℹ️ ' + none + ' 바뀐 것은 없어요.');
@@ -2276,7 +2307,7 @@
       showModal({ title: '새로 불러올 내용이 없어요', body: body, actions: [{ id: 'modalOk', label: '확인', cls: 'btn primary' }] });
       return;
     }
-    body.push(el('p', 'hint small', '🛡️ 지금 있는 기록·채널·주제·프로젝트·프롬프트는 지우거나 바꾸지 않아요. 고른 새 항목만 더해요.'));
+    body.push(el('p', 'hint small', '🛡️ 지금 있는 기록·채널·주제·프로젝트·프롬프트·대본은 지우거나 바꾸지 않아요. 고른 새 항목만 더해요.'));
     showModal({
       title: '백업 불러오기 미리보기',
       body: body,
@@ -2292,6 +2323,7 @@
             projects: opts.impProjects ? opts.impProjects.checked : false,
             prompts: opts.impPrompts ? opts.impPrompts.checked : false,
             review: opts.impReview ? opts.impReview.checked : false,
+            scripts: opts.impScripts ? opts.impScripts.checked : false,
             skipChIds: plan.newChs.filter(function (c) { return !(opts['impCh-' + c.id] && opts['impCh-' + c.id].checked); }).map(function (c) { return c.id; })
           };
           setTimeout(function () { applyImport(parsed, choice); }, 0);
@@ -2326,10 +2358,10 @@
     if (choice.topicDups) addTps = addTps.concat(plan.dupTopics);
     addTps = addTps.filter(function (x) { return !skipCh[x.ch]; });
 
-    var addPj = choice.projects ? plan.newProjects : [], addPr = choice.prompts ? plan.newPrompts : [], addRv = choice.review ? plan.newReview : [];
+    var addPj = choice.projects ? plan.newProjects : [], addPr = choice.prompts ? plan.newPrompts : [], addRv = choice.review ? plan.newReview : [], addSv = choice.scripts ? plan.newScripts : [];
     // 실패하면 모두 원래대로 되돌리기 위한 원본
     var snap = {};
-    [KEY_SAVED, KEY_CHANNELS, KEY_TOPICS, KEY_PROJECTS, KEY_PROMPTS, KEY_REVIEW].forEach(function (k) { try { snap[k] = localStorage.getItem(k); } catch (e) { snap[k] = null; } });
+    [KEY_SAVED, KEY_CHANNELS, KEY_TOPICS, KEY_PROJECTS, KEY_PROMPTS, KEY_REVIEW, KEY_SCRIPTS].forEach(function (k) { try { snap[k] = localStorage.getItem(k); } catch (e) { snap[k] = null; } });
     var beforeSaved = readSaved();
     var beforeChRaw = null;
     try { beforeChRaw = localStorage.getItem(KEY_CHANNELS); } catch (e) { beforeChRaw = null; }
@@ -2382,14 +2414,15 @@
       }
     }
     var pjOk = true;
-    if (savedOk && chOk && tpOk && (addPj.length || addPr.length || addRv.length)) {
+    if (savedOk && chOk && tpOk && (addPj.length || addPr.length || addRv.length || addSv.length)) {
       if (addPj.length) pjOk = PJ.mutate(function (st) { addPj.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (pjOk && addPr.length) pjOk = PR.mutate(function (st) { addPr.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (pjOk && addRv.length) pjOk = RV.mutate(function (st) { addRv.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
+      if (pjOk && addSv.length) pjOk = SV.mutate(function (st) { addSv.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (!pjOk) {
         // 원래 없던 키는 다시 없는 상태로, 있던 키는 원래 값으로 (불러오기 전과 똑같이)
         Object.keys(snap).forEach(function (k) { try { if (snap[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, snap[k]); } catch (e) { /* 무시 */ } });
-        chStore = readChannelStore(false) || chStore; tpStore = readTopicStore(false) || tpStore; PJ.reload(); PR.reload(); RV.reload();
+        chStore = readChannelStore(false) || chStore; tpStore = readTopicStore(false) || tpStore; PJ.reload(); PR.reload(); RV.reload(); SV.reload();
       }
     }
     refreshSaved();
@@ -2409,8 +2442,9 @@
     if (addPj.length) parts.push('프로젝트 ' + addPj.length + '개');
     if (addPr.length) parts.push('내 프롬프트 ' + addPr.length + '개');
     if (addRv.length) parts.push('종합·검증·출처 ' + addRv.length + '개');
+    if (addSv.length) parts.push('최종 대본 이전 버전 ' + addSv.length + '개');
     var tpAll = Object.keys(parsed.topics || {}).reduce(function (n, k) { return n + parsed.topics[k].length; }, 0);
-    var skipped = plan.sameItems + plan.sameChs + (choice.itemCopies ? 0 : plan.diffItems.length) + (choice.chCopies ? 0 : plan.diffChs.length) + (tpAll - addTps.length) + ((parsed.projects || []).length - addPj.length) + ((parsed.prompts || []).length - addPr.length) + ((parsed.review || []).length - addRv.length);
+    var skipped = plan.sameItems + plan.sameChs + (choice.itemCopies ? 0 : plan.diffItems.length) + (choice.chCopies ? 0 : plan.diffChs.length) + (tpAll - addTps.length) + ((parsed.projects || []).length - addPj.length) + ((parsed.prompts || []).length - addPr.length) + ((parsed.review || []).length - addRv.length) + ((parsed.scripts || []).length - addSv.length);
     var msg = parts.length ? '⬆️ ' + parts.join(', ') + '를 불러왔습니다.' : '선택한 항목이 없어 아무것도 불러오지 않았어요.';
     toast(msg);
     setStatus(statusTarget(), parts.length ? 'ok' : 'info', (parts.length ? '✅ ' : 'ℹ️ ') + msg.replace(/^⬆️ /, '') + (skipped ? ' 이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : ''));
@@ -2424,8 +2458,9 @@
         addPj.length ? '프로젝트 ' + addPj.length + '개를 더했어요.' : '',
         addPr.length ? '내 프롬프트 ' + addPr.length + '개를 더했어요.' : '',
         addRv.length ? '종합·검증·출처 ' + addRv.length + '개를 더했어요. (출처 확인 상태는 백업 그대로)' : '',
+        addSv.length ? '최종 대본 이전 버전 ' + addSv.length + '개를 더했어요.' : '',
         skipped ? '이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : '',
-        '원래 있던 기록·채널·주제·프로젝트·프롬프트는 그대로예요.'
+        '원래 있던 기록·채널·주제·프로젝트·프롬프트·대본은 그대로예요.'
       ])],
       actions: [{ id: 'modalOk', label: '확인', cls: 'btn primary' }]
     });
@@ -2618,6 +2653,7 @@
     $('#pgRate').textContent = '완료율 ' + s.rate + '%';
     $('#pgFill').style.width = s.rate + '%';
     var bar = $('#pgBar');
+    bar.value = s.rate;
     bar.setAttribute('aria-valuenow', String(s.rate));
     bar.setAttribute('aria-valuetext', '완료 ' + s.done + '편 / 전체 ' + s.total + '편 (' + s.rate + '%)');
     var nx = nextTopic(ch);
@@ -2961,7 +2997,7 @@
   function newProjId() { return 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function newPromptId() { return 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
-  function emptySlot() { return { question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '', extra: '', must: '', no: '', refs: [], finalText: '', savedId: '', updatedAt: 0, notes: { claude: '', chatgpt: '', gemini: '' }, unpick: [] }; }
+  function emptySlot() { return { question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '', extra: '', must: '', no: '', refs: [], finalText: '', savedId: '', updatedAt: 0, notes: { claude: '', chatgpt: '', gemini: '' }, unpick: [], fnPick: [], fnExtra: '' }; }
   function normSlot(x) {
     var n = emptySlot();
     if (!x || typeof x !== 'object') return n;
@@ -2976,6 +3012,8 @@
     n.updatedAt = toTime(x.updatedAt);
     n.notes = normNotes(x.notes);
     n.unpick = normUnpick(x.unpick);
+    n.fnPick = Array.isArray(x.fnPick) ? x.fnPick.filter(function (v) { return typeof v === 'string' && /^[a-z]{2,10}$/.test(v); }).slice(0, 20) : [];
+    n.fnExtra = clip(x.fnExtra, 3000);
     return n;
   }
   function normProject(p) {
@@ -3082,6 +3120,7 @@
     if (!p) { toast('프로젝트를 찾을 수 없어요.'); return false; }
     stepId = STEP_IDS.indexOf(stepId) >= 0 ? stepId : p.step;
     if (state.project === pid && state.step === stepId) return true;
+    if (typeof finSave === 'function') finSave(); // 고치던 최종 대본 저장
     writeDraft(); // 지금 단계(또는 다른 프로젝트) 내용 저장
     if (!state.project && hasContent(state)) {
       // 프로젝트가 아닌 작성 중 내용은 복구함에 보관 (지워지지 않음)
@@ -3245,11 +3284,16 @@
     if (!p.archived) acts.push({ id: 'pdArchive', label: '📦 보관하기', cls: 'btn primary', onClick: function () { setArchived(pid, true); } });
     acts.push({ id: 'pdConfirm', label: '🗑️ 삭제', cls: 'btn danger', onClick: function () {
       if (state.project === pid) writeDraft();
+      if (fin.pid === pid) finSave();
+      var cur = findProject(pid);
+      // 최종 대본은 지우지 않고 기록 보관함(이전 버전)에 남김. 보관하지 못하면 삭제를 멈춤
+      if (cur && cur.steps.final.finalText.trim() && !addVersion(cur, cur.steps.final.finalText, 'project-deleted')) { toast('최종 대본을 보관하지 못해 삭제를 멈췄어요. 저장 공간을 확인하세요.'); return; }
       var ok = PJ.mutate(function (st) { var i = st.list.findIndex(function (k) { return k.id === pid; }); if (i < 0) return false; st.list.splice(i, 1); });
       if (ok) {
         if (state.project === pid) { state.project = null; state.step = null; commitDraft(); }
         if (currentProject === pid) { currentProject = null; if (currentTab === 'project') showTab('projects'); }
-        toast('🗑️ 프로젝트를 삭제했어요. 채널·주제·저장함 기록은 그대로예요.');
+        if (fin.pid === pid) { fin.pid = null; fin.dirty = false; }
+        toast('🗑️ 프로젝트를 삭제했어요. 채널·주제·저장함 기록은 그대로이고, 종합·검증·출처와 최종 대본은 기록 보관함에 남아 있어요.');
       } else toast('삭제하지 못했어요.');
       afterProjectChange();
     } });
@@ -3257,6 +3301,7 @@
     showModal({ title: '프로젝트 ' + (p.archived ? '삭제' : '보관 또는 삭제'), body: [el('p', null, '‘' + p.name + '’'), infoList([
       p.archived ? '' : '보관하면 목록에서만 숨겨지고 언제든 복원할 수 있어요. (추천)',
       '삭제하면 이 프로젝트의 단계별 질문·답변이 지워지고 되돌릴 수 없어요.',
+      '종합·검증·출처 기록과 최종 대본(이전 버전 포함)은 지우지 않고 저장함 › 🗄️ 기록 보관함에 ‘삭제된 프로젝트’로 남겨요.',
       '채널, 주제 목록과 제작 상태, 저장함 기록은 지워지지 않아요.'])], actions: acts });
   }
 
@@ -3352,11 +3397,16 @@
     $('#pjReviewInfo').textContent = '이 단계: 종합 결과 ' + rc.synth + '개 · 검증 결과 ' + rc.check + '개 · 출처 ' + rc.source + '개' + (rc.source ? ' (직접 확인 완료 ' + rc.verified + '개)' : '');
     var isFinal = stepId === 'final';
     $('#pjFinalBox').classList.toggle('hidden', !isFinal);
-    if (isFinal && document.activeElement !== $('#pjFinal')) { $('#pjFinal').value = sl.finalText; $('#pjFinalCount').textContent = countText(sl.finalText); }
+    if (isFinal) renderFinalStep(p, ci); else finSave();
     renderComposer(p, stepId, ci);
   }
 
   // ---- 맞춤 질문 만들기 ----
+  // 주제가 비어 질문에 [주제]가 남아 있으면 알려 주고 확인 (그대로 써도 됨)
+  function placeholderOk(text) {
+    if (text.indexOf('[주제]') < 0) return true;
+    return confirm('질문에 ‘[주제]’가 그대로 남아 있어요.\n실제 주제로 바꾸지 않고 그대로 쓸까요?');
+  }
   var REF_SRC = [['best', '⭐ 최고 답변'], ['claude', 'Claude 답변'], ['chatgpt', 'ChatGPT 답변'], ['gemini', 'Gemini 답변'], ['memo', '나의 결론 메모'], ['final', '최종 대본'],
     ['synth', '최근 종합 결과'], ['check', '최근 검증 결과'], ['sources', '출처 목록']];
   function refText(sl, src, scope) {
@@ -3434,6 +3484,9 @@
     });
     $('#cpPreview').value = text;
     $('#cpPreviewCount').textContent = countText(text);
+    var noTopic = text.indexOf('[주제]') >= 0;
+    $('#cpWarn').textContent = noTopic ? '⚠️ 이 프로젝트에 주제가 없어 질문에 ‘[주제]’가 그대로 들어갔어요. 미리보기에서 [주제]를 실제 주제로 바꾸거나, 주제를 정한 뒤 다시 만드세요.' : '';
+    $('#cpWarn').classList.toggle('hidden', !noTopic);
     $('#cpPreviewBox').classList.remove('hidden');
     try { $('#cpPreviewBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* 무시 */ }
     toast('🧩 질문을 만들었어요. 확인하고 고친 뒤 ‘이 질문으로 작업’을 누르세요.');
@@ -3443,6 +3496,7 @@
     var text = $('#cpPreview').value;
     if (!text.trim()) { toast('질문이 비어 있어요.'); return; }
     if (!state.project) return;
+    if (!placeholderOk(text)) return;
     if (state.question.trim() && state.question !== text && !confirm('이 단계에 이미 질문이 있어요.\n새 질문으로 바꿀까요? (받아 둔 답변은 그대로 남아요)')) return;
     state.question = text;
     fillForm();
@@ -3453,25 +3507,12 @@
   $('#cpCopy').addEventListener('click', function () {
     var text = $('#cpPreview').value;
     if (!text.trim()) return;
+    if (!placeholderOk(text)) return;
     copyText(text).then(function (ok) { toast(ok ? '✅ 질문을 복사했어요.' : '복사에 실패했어요. 길게 눌러 복사하세요.'); });
   });
   $('#pjAsk').addEventListener('click', function () { showTab('ask', true); });
   $('#pjCompare').addEventListener('click', function () { showTab('compare', true); });
-  var finalTimer = null;
-  $('#pjFinal').addEventListener('input', function () {
-    var v = this.value, pid = currentProject;
-    $('#pjFinalCount').textContent = countText(v);
-    clearTimeout(finalTimer);
-    finalTimer = setTimeout(function () {
-      PJ.mutate(function (st) { var x = st.list.find(function (k) { return k.id === pid; }); if (!x) return false; x.steps.final.finalText = v; x.steps.final.updatedAt = Date.now(); x.updatedAt = Date.now(); });
-    }, 400);
-  });
-  $('#pjFinalCopy').addEventListener('click', function () {
-    var v = $('#pjFinal').value;
-    if (!v.trim()) { toast('최종 대본이 비어 있어요.'); return; }
-    copyText(v).then(function (ok) { toast(ok ? '✅ 최종 대본 전체를 복사했어요.' : '복사에 실패했어요.'); });
-  });
-  $('#pjBack').addEventListener('click', function () { goBackOr('projects'); });
+  $('#pjBack').addEventListener('click', function () { finSave(); goBackOr('projects'); });
   $('#pjMenu').addEventListener('click', function () { projectMenu(currentProject); });
   $('#pjRename').addEventListener('click', function () { renameProject(currentProject); });
   $('#pjUnarchive').addEventListener('click', function () { setArchived(currentProject, false); });
@@ -3605,7 +3646,7 @@
   var SCOPE_RE = /^(p:[a-z0-9][a-z0-9-]{0,47}:(plan|research|script|title|final)|q:[a-z0-9][a-z0-9-]{0,47})$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   function newRvId(kind) { return kind.charAt(0) + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-  function synthTitle(id) { var m = CHX.SYNTH_MODES.find(function (x) { return x.id === id; }); return m ? m.title : CHX.SYNTH_MODES[0].title; }
+  function synthTitle(id, n) { return CHX.synthTitle(id, n); }
   function normReview(x) {
     if (!x || typeof x !== 'object' || !SAFE_ID.test(String(x.id || ''))) return null;
     if (['synth', 'check', 'source'].indexOf(x.kind) < 0 || typeof x.scope !== 'string' || !SCOPE_RE.test(x.scope)) return null;
@@ -3746,12 +3787,15 @@
     });
     $('#syEmpty').classList.toggle('hidden', has.length > 0);
     $('#syBuild').disabled = !has.length;
+    // 고른 답변 수에 맞게 종합 방식 이름 표시 (답변 1~2개인데 "세 AI"라고 쓰지 않음)
+    var n = pickedKeys().length || has.length;
+    $$('#syMode option').forEach(function (o) { o.textContent = synthTitle(o.value, n); });
   }
   function renderSynth() {
     renderSynthPick();
     var list = rvList('synth'), ul = $('#syList'); ul.innerHTML = '';
     list.forEach(function (r, i) {
-      ul.appendChild(rvItem(r, '#' + (list.length - i) + ' ' + synthTitle(r.mode),
+      ul.appendChild(rvItem(r, '#' + (list.length - i) + ' ' + synthTitle(r.mode, r.refs.length),
         function () { openSynth(r.id); },
         function () { copyText(r.answer).then(function (ok) { toast(ok ? '✅ 종합 답변을 복사했어요.' : '복사에 실패했어요.'); }); },
         function () { if (removeRv(r.id, '이 종합 결과')) { if (sy.id === r.id) resetSynth(); renderSynth(); } }));
@@ -3800,7 +3844,7 @@
     $('#syMode').value = r.mode; $('#syAi').value = r.ai; $('#syAnswer').value = r.answer; $('#syMemo').value = r.memo;
     $('#syPrompt').value = r.prompt; $('#syPromptCount').textContent = countText(r.prompt);
     $('#syPreviewBox').classList.toggle('hidden', !r.prompt);
-    showEditing('#syEditing', '저장된 종합 결과(' + synthTitle(r.mode) + ', ' + formatDate(r.createdAt) + ')를 열었어요. 참고한 답변: ' + (r.refs.map(function (k) { return AIS[k].name; }).join(', ') || '없음') + '. 고친 뒤 저장하면 이 기록만 바뀌어요.');
+    showEditing('#syEditing', '저장된 종합 결과(' + synthTitle(r.mode, r.refs.length) + ', ' + formatDate(r.createdAt) + ')를 열었어요. 참고한 답변: ' + (r.refs.map(function (k) { return AIS[k].name; }).join(', ') || '없음') + '. 고친 뒤 저장하면 이 기록만 바뀌어요.');
     try { $('#syAnswer').scrollIntoView({ block: 'center' }); } catch (e) { /* 무시 */ }
   }
 
@@ -3815,7 +3859,7 @@
     var out = [];
     if ((state.question || '').trim()) out.push({ id: 'question', label: '원래 질문', text: state.question });
     enabledKeys().forEach(function (k) { if ((state.answers[k] || '').trim()) out.push({ id: 'ans-' + k, label: AIS[k].name + ' 답변', text: state.answers[k] }); });
-    rvList('synth').forEach(function (r) { out.push({ id: 'synth-' + r.id, label: '종합 결과: ' + synthTitle(r.mode) + ' (' + formatDate(r.createdAt) + ')', text: r.answer }); });
+    rvList('synth').forEach(function (r) { out.push({ id: 'synth-' + r.id, label: '종합 결과: ' + synthTitle(r.mode, r.refs.length) + ' (' + formatDate(r.createdAt) + ')', text: r.answer }); });
     out.push({ id: 'custom', label: '직접 입력', text: '' });
     return out;
   }
@@ -3990,6 +4034,405 @@
   $('#pjCheck').addEventListener('click', function () { showRv('check'); });
   $('#pjSources').addEventListener('click', function () { showRv('sources'); });
 
+  // =========================================================
+  // 5단계: 최종 대본 제작 지원 · 이전 버전 · 기록 보관함
+  //  · 앱은 대본을 직접 만들지 않음. 고른 자료로 "요청 질문"만 만들고, 받은 대본은 사용자가 붙여넣어 저장
+  //  · 최종 대본은 프로젝트(ats.projects.v1)의 ⑤단계에, 이전 버전은 따로 ats.scripts.v1 에 보관
+  //  · 저장·복사·다운로드해도 주제의 제작 완료는 바뀌지 않음 (완료는 주제 목록에서 사용자가 직접)
+  // =========================================================
+  var KEY_SCRIPTS = 'ats.scripts.v1';
+  var VER_REASON = {
+    manual: '직접 보관', 'before-edit': '고치기 전 자동 보관', 'before-paste': '붙여넣기 전 자동 보관',
+    'before-restore': '복원 전 자동 보관', 'other-tab': '다른 탭에서 바뀐 내용 보관', 'project-deleted': '프로젝트 삭제 전 보관'
+  };
+  function normVersion(x) {
+    if (!x || typeof x !== 'object' || !SAFE_ID.test(String(x.id || '')) || !SAFE_ID.test(String(x.pid || ''))) return null;
+    var text = clip(x.text, BIG);
+    if (!text.trim()) return null;
+    var at = toTime(x.createdAt) || Date.now();
+    return { id: String(x.id), pid: String(x.pid), text: text, reason: VER_REASON[x.reason] ? x.reason : 'manual', createdAt: at, updatedAt: at,
+      projectName: clip(x.projectName, 80), channel: SAFE_ID.test(String(x.channel || '')) ? String(x.channel) : '', topic: clip(x.topic, 200) };
+  }
+  var SV = makeStore(KEY_SCRIPTS, normVersion, '최종 대본 이전 버전');
+  function versionsOf(pid) { return SV.data.list.filter(function (v) { return v.pid === pid; }).sort(function (a, b) { return b.createdAt - a.createdAt; }); }
+  // 이전 버전 보관 (가장 최근 버전과 같으면 다시 만들지 않음). 성공하면 true
+  function addVersion(p, text, reason) {
+    if (!p || !(text || '').trim()) return true;
+    SV.reload();
+    var last = versionsOf(p.id)[0];
+    if (last && last.text === text) return true;
+    var v = normVersion({ id: 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), pid: p.id, text: text, reason: reason, createdAt: Date.now(),
+      projectName: p.name, channel: p.channel, topic: projTopic(p).title });
+    return SV.mutate(function (st) { st.list.push(v); });
+  }
+
+  // ---- 최종 대본 편집 (자동 저장 · 다른 탭 보호) ----
+  var fin = { pid: null, base: '', dirty: false, timer: null, snapDone: false, metaTimer: null };
+  function finProject() { return fin.pid ? findProject(fin.pid) : null; }
+  function finStatus(kind, text) { setStatus('#pjFinalStatus', kind, text); }
+  function finLoad(p) {
+    fin.pid = p.id; fin.base = p.steps.final.finalText; fin.dirty = false; fin.snapDone = false;
+    $('#pjFinal').value = fin.base;
+    $('#pjFinalStatus').className = 'status-box hidden';
+    finMeta();
+  }
+  // 지금 화면의 대본을 저장. 그사이 다른 탭이 저장한 대본이 있으면 이전 버전에 먼저 보관
+  function finSave() {
+    clearTimeout(fin.timer);
+    if (!fin.dirty || !fin.pid) return true;
+    var v = $('#pjFinal').value, pid = fin.pid;
+    var fresh = PJ.read(false) || PJ.data;
+    var x = fresh.list.find(function (k) { return k.id === pid; });
+    if (!x) { finStatus('error', '⚠️ 이 프로젝트가 삭제되어 저장하지 못했어요. 화면의 대본은 그대로 있으니 ‘전체 복사’나 ‘TXT 다운로드’로 보관하세요.'); return false; }
+    var remote = x.steps.final.finalText, other = false;
+    if (remote !== fin.base && remote !== v && remote.trim()) {
+      if (!addVersion(x, remote, 'other-tab')) { finStatus('error', '⚠️ 다른 탭에서 바뀐 대본을 보관하지 못해 저장을 멈췄어요. 화면의 대본은 그대로 있어요. 저장 공간을 확인하세요.'); return false; }
+      other = true;
+    }
+    var ok = PJ.mutate(function (st) {
+      var k = st.list.find(function (z) { return z.id === pid; }); if (!k) return false;
+      k.steps.final.finalText = v; k.steps.final.updatedAt = Date.now(); k.updatedAt = Date.now();
+    });
+    if (ok) {
+      fin.base = v; fin.dirty = false;
+      finStatus(other ? 'warn' : 'ok', other ? '⚠️ 다른 탭에서 바뀐 대본은 ‘이전 버전’에 보관하고, 이 화면의 대본을 저장했어요.' : '✅ 자동 저장됨');
+    } else {
+      finStatus('error', '⚠️ 저장 공간이 부족하거나 저장이 막혀 자동 저장하지 못했어요. 화면의 대본은 그대로 있어요. ‘전체 복사’나 ‘TXT 다운로드’로 따로 보관한 뒤, 백업 파일을 받고 필요 없는 이전 버전·기록을 지워 주세요.');
+    }
+    renderVersions();
+    return ok;
+  }
+  function finMeta() {
+    var v = $('#pjFinal').value;
+    $('#pjFinalCount').textContent = countText(v);
+    var p = finProject(), ci = p ? projChannelInfo(p) : null;
+    var fiction = !!(ci && ci.ch && CHX.isFiction(ci.ch)) || (p && p.channel === 'audio-drama');
+    var rt = CHX.readTime(v, fiction);
+    $('#pjFinalTime').textContent = v.trim() ? '⏱️ 예상 낭독 시간 ' + rt.label + ' · 참고용 추정치예요. (소리 내어 읽는 부분의 한글·영문·숫자 ' + rt.chars.toLocaleString('ko-KR') + '자를 1초에 5.5자로 계산)' : '';
+    var parts = CHX.parseScript(v), any = false;
+    $$('#fnParts [data-part]').forEach(function (b) { var on = !!parts[b.dataset.part]; any = any || on; b.classList.toggle('hidden', !on); });
+    var note = $('#fnPartsNote');
+    note.textContent = v.trim() && !any ? 'ℹ️ 제목·내레이션·자막 같은 항목이 구분되지 않아 전체 복사만 할 수 있어요. 대본은 원본 그대로 보관돼요.' : (any ? '항목이 구분된 부분만 따로 복사할 수 있어요.' : '');
+    note.classList.toggle('hidden', !note.textContent);
+  }
+  $('#pjFinal').addEventListener('input', function () {
+    var p = finProject();
+    if (!p) return;
+    if (!fin.snapDone) {
+      fin.snapDone = true;
+      if (fin.base.trim() && !addVersion(p, fin.base, 'before-edit')) finStatus('warn', '⚠️ 고치기 전 대본을 이전 버전에 보관하지 못했어요. 저장 공간을 확인하세요.');
+      renderVersions();
+    }
+    fin.dirty = true;
+    $('#pjFinalCount').textContent = countText(this.value);
+    clearTimeout(fin.metaTimer); fin.metaTimer = setTimeout(finMeta, 150);
+    clearTimeout(fin.timer); fin.timer = setTimeout(finSave, 400);
+  });
+  $('#pjFinal').addEventListener('blur', function () { finSave(); });
+  $('#pjFinalPaste').addEventListener('click', function () {
+    var p = finProject(); if (!p) return;
+    var cur = $('#pjFinal').value;
+    if (cur.trim()) {
+      finSave();
+      if (!addVersion(p, cur, 'before-paste')) { toast('지금 대본을 보관하지 못해 붙여넣기를 멈췄어요. 지금 대본은 그대로예요.'); return; }
+      fin.snapDone = true;
+      renderVersions();
+    }
+    pasteInto($('#pjFinal'), function () { finSave(); finMeta(); });
+  });
+  $('#pjFinalKeep').addEventListener('click', function () {
+    var p = finProject(); if (!p) return;
+    var v = $('#pjFinal').value;
+    if (!v.trim()) { toast('보관할 대본이 없어요.'); return; }
+    finSave();
+    var before = versionsOf(p.id).length;
+    if (!addVersion(p, v, 'manual')) { toast('보관하지 못했어요. 저장 공간을 확인하세요. 지금 대본은 그대로예요.'); return; }
+    renderVersions();
+    toast(versionsOf(p.id).length > before ? '🕘 지금 대본을 이전 버전에 보관했어요.' : '이미 같은 내용의 버전이 보관되어 있어요.');
+  });
+  function finCopy(text, what) {
+    if (!text.trim()) { toast(what + '이(가) 비어 있어요.'); return; }
+    copyText(text).then(function (ok) { toast(ok ? '✅ ' + what + '을(를) 복사했어요.' : '복사에 실패했어요. 길게 눌러 복사하세요.'); });
+  }
+  $('#pjFinalCopy').addEventListener('click', function () {
+    var v = $('#pjFinal').value;
+    if (!v.trim()) { toast('최종 대본이 비어 있어요.'); return; }
+    finSave();
+    copyText(v).then(function (ok) { toast(ok ? '✅ 최종 대본 전체를 복사했어요.' : '복사에 실패했어요.'); });
+  });
+  var PART_NAME = { title: '제목', narration: '내레이션', subtitles: '자막', desc: '설명란', hashtags: '해시태그' };
+  $$('#fnParts [data-part]').forEach(function (b) {
+    b.addEventListener('click', function () { finCopy(CHX.parseScript($('#pjFinal').value)[b.dataset.part] || '', PART_NAME[b.dataset.part]); });
+  });
+  function downloadText(text, filename) {
+    // UTF-8 (BOM 포함) → 메모장·한글 등 어떤 프로그램에서도 한국어가 깨지지 않음
+    var blob = new Blob(['﻿' + text], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function txtName(p) {
+    var base = (p.name || projTopic(p).title || '최종대본').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || '최종대본';
+    return base + '_최종대본_' + stamp() + '.txt';
+  }
+  $('#pjFinalTxt').addEventListener('click', function () {
+    var p = finProject(); if (!p) return;
+    var v = $('#pjFinal').value;
+    if (!v.trim()) { toast('최종 대본이 비어 있어요.'); return; }
+    finSave();
+    var name = txtName(p);
+    downloadText(v, name);
+    var msg = '⬇️ ‘' + name + '’ 파일을 받았어요. (내 파일 > 다운로드 · UTF-8) 네이버 앱에서 받기가 안 되면 ‘전체 복사’를 쓰거나 삼성 인터넷·크롬에서 여세요.';
+    toast('⬇️ TXT 파일을 받았어요.');
+    finStatus('ok', msg);
+  });
+
+  // ---- 이전 버전 목록 ----
+  function renderVersions() {
+    var p = finProject();
+    var ul = $('#fnVerList'); ul.innerHTML = '';
+    var list = p ? versionsOf(p.id) : [];
+    list.forEach(function (v) {
+      var li = el('li', 'rv-item'); li.dataset.ver = v.id;
+      li.appendChild(el('b', 'rv-title', formatDate(v.createdAt) + ' · ' + VER_REASON[v.reason]));
+      li.appendChild(el('span', 'rv-meta', countText(v.text)));
+      li.appendChild(el('span', 'rv-preview', shorten(v.text, 100)));
+      var row = el('div', 'row');
+      row.appendChild(makeBtn('보기', 'btn sm ver-view', function () { viewText('🕘 이전 버전 (' + formatDate(v.createdAt) + ')', v.text, '이전 버전'); }));
+      row.appendChild(makeBtn('↩️ 복원', 'btn sm primary ver-restore', function () { restoreVersion(v.id); }));
+      row.appendChild(makeBtn('🗑️ 삭제', 'btn sm danger ver-del', function () { removeVersion(v.id); }));
+      li.appendChild(row);
+      ul.appendChild(li);
+    });
+    $('#fnVerCount').textContent = list.length + '개';
+    $('#fnVerEmpty').classList.toggle('hidden', list.length > 0);
+  }
+  function restoreVersion(id) {
+    var p = finProject(), v = SV.find(id);
+    if (!p || !v) return;
+    if (!confirm('이 버전으로 되돌릴까요?\n지금 대본은 ‘이전 버전’에 먼저 보관돼요.')) return;
+    finSave();
+    var cur = $('#pjFinal').value;
+    if (cur.trim() && !addVersion(p, cur, 'before-restore')) { toast('지금 대본을 보관하지 못해 복원을 멈췄어요. 지금 대본은 그대로예요.'); return; }
+    $('#pjFinal').value = v.text;
+    fin.dirty = true; fin.snapDone = true;
+    if (!finSave()) { $('#pjFinal').value = cur; fin.dirty = false; finMeta(); return; }
+    finMeta();
+    toast('↩️ 이전 버전으로 되돌렸어요. 되돌리기 전 대본은 이전 버전에 있어요.');
+  }
+  function removeVersion(id) {
+    if (!confirm('이 이전 버전을 지울까요?\n(지금 대본과 다른 버전은 그대로예요)')) return false;
+    var ok = SV.mutate(function (st) { var i = st.list.findIndex(function (k) { return k.id === id; }); if (i < 0) return false; st.list.splice(i, 1); });
+    toast(ok ? '🗑️ 지웠어요.' : '이미 지워졌거나 저장하지 못했어요.');
+    renderVersions();
+    if (currentTab === 'records') renderRecords();
+    return ok;
+  }
+  function viewText(title, text, what) {
+    var pre = el('div', 'view-text', text);
+    pre.tabIndex = 0;
+    showModal({ title: title, body: [el('p', 'hint small', countText(text)), pre], actions: [
+      { id: 'viewCopy', label: '📋 복사', cls: 'btn primary', onClick: function () { finCopy(text, what); return false; } },
+      { id: 'viewClose', label: '닫기', cls: 'btn ghost' }] });
+  }
+
+  // ---- 최종 대본 제작 요청 질문 ----
+  var FN_SRC = [
+    ['rules', '채널 제작 규칙'], ['topic', '콘텐츠 주제'], ['plan', '주제 기획 결과'], ['research', '자료 조사 결과'],
+    ['claude', 'Claude 답변'], ['chatgpt', 'ChatGPT 답변'], ['gemini', 'Gemini 답변'],
+    ['synth', '종합 답변'], ['check', '사실 검증 결과'], ['sources', '출처 목록'],
+    ['draft', '대본 초안'], ['title', '제목 및 썸네일 문구']
+  ];
+  var FN_DEFAULT = ['rules', 'topic', 'research', 'synth', 'check', 'sources', 'draft', 'title'];
+  // 단계 대표 결과: 최근 종합 결과 → ⭐ 최고 답변 → 나의 결론 메모 → 처음 있는 답변
+  function stepResult(p, stepId, draftFirst) {
+    var sl = p.steps[stepId], scope = 'p:' + p.id + ':' + stepId;
+    var sy = rvList('synth', scope)[0];
+    var best = sl.best && sl.answers[sl.best].trim() ? { text: sl.answers[sl.best], from: '⭐ ' + AIS[sl.best].name + ' 답변' } : null;
+    var syn = sy ? { text: sy.answer, from: '종합 결과' } : null;
+    var order = draftFirst ? [best, syn] : [syn, best];
+    for (var i = 0; i < order.length; i++) if (order[i]) return order[i];
+    if (sl.memo.trim()) return { text: sl.memo, from: '나의 결론 메모' };
+    var k = AI_KEYS.find(function (a) { return sl.answers[a].trim(); });
+    return k ? { text: sl.answers[k], from: AIS[k].name + ' 답변' } : null;
+  }
+  // 프로젝트 안에서 가장 알맞은 단계의 기록 (⑤ → ③ → ② → ① → ④ 순서로 찾음)
+  var FN_ORDER = ['final', 'script', 'research', 'plan', 'title'];
+  function latestReview(p, kind) {
+    for (var i = 0; i < FN_ORDER.length; i++) { var r = rvList(kind, 'p:' + p.id + ':' + FN_ORDER[i])[0]; if (r) return { text: r.answer, from: stepLabel(FN_ORDER[i]) }; }
+    return null;
+  }
+  function fnSource(p, id, ci) {
+    if (id === 'rules') return ci.ch ? { text: '(채널 설정)', from: ci.ch.name } : null;
+    if (id === 'topic') { var t = projTopic(p).title; return t ? { text: t, from: '' } : null; }
+    if (id === 'plan' || id === 'research') { var r = stepResult(p, id); return r ? { text: r.text, from: stepLabel(id) + ' · ' + r.from } : null; }
+    if (id === 'title') { var tt = stepResult(p, 'title'); return tt ? { text: tt.text, from: stepLabel('title') + ' · ' + tt.from } : null; }
+    if (id === 'draft') { var d = stepResult(p, 'script', true); return d ? { text: d.text, from: stepLabel('script') + ' · ' + d.from } : null; }
+    if (AIS[id]) {
+      var st = p.steps.final.answers[id].trim() ? 'final' : 'script';
+      return p.steps[st].answers[id].trim() ? { text: p.steps[st].answers[id], from: stepLabel(st) } : null;
+    }
+    if (id === 'synth' || id === 'check') return latestReview(p, id);
+    if (id === 'sources') {
+      var lines = [];
+      FN_ORDER.forEach(function (sid) { var t2 = reviewRefText('p:' + p.id + ':' + sid, 'sources'); if (t2) lines.push(t2); });
+      return lines.length ? { text: lines.join('\n'), from: '모든 단계' } : null;
+    }
+    return null;
+  }
+  var fnFor = null; // 자료 선택을 채운 프로젝트 (입력 중인 선택을 지우지 않기 위해)
+  function renderFinalBuilder(p, ci) {
+    var box = $('#fnSrc');
+    var sl = p.steps.final;
+    var keep = fnFor === p.id ? $$('#fnSrc input').filter(function (c) { return c.checked; }).map(function (c) { return c.value; }) : (sl.fnPick.length ? sl.fnPick : FN_DEFAULT);
+    if (fnFor !== p.id) { $('#fnExtra').value = sl.fnExtra; $('#fnPreviewBox').classList.add('hidden'); $('#fnPrompt').value = ''; $('#fnWarn').classList.add('hidden'); }
+    fnFor = p.id;
+    box.innerHTML = '';
+    FN_SRC.forEach(function (x) {
+      var src = fnSource(p, x[0], ci);
+      var l = el('label', 'check-row' + (src ? '' : ' off'));
+      var c = el('input'); c.type = 'checkbox'; c.id = 'fnSrc-' + x[0]; c.value = x[0];
+      c.checked = !!src && keep.indexOf(x[0]) >= 0; c.disabled = !src;
+      l.appendChild(c);
+      l.appendChild(el('span', null, x[1] + (src ? (src.from ? ' (' + src.from + ')' : '') : ' (없음)')));
+      box.appendChild(l);
+    });
+    $('#fnBuild').disabled = !ci.ch;
+  }
+  $('#fnBuild').addEventListener('click', function () {
+    var p = findProject(currentProject); if (!p) return;
+    var ci = projChannelInfo(p);
+    if (!ci.ch) { toast('채널이 삭제되어 요청 질문을 만들 수 없어요.'); return; }
+    var pick = $$('#fnSrc input').filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+    var extra = $('#fnExtra').value;
+    var items = [], seen = {};
+    FN_SRC.forEach(function (x) {
+      if (pick.indexOf(x[0]) < 0 || x[0] === 'rules' || x[0] === 'topic') return;
+      var src = fnSource(p, x[0], ci);
+      if (!src || !src.text.trim() || seen[src.text]) return; // 같은 내용은 한 번만
+      seen[src.text] = true;
+      items.push({ label: x[1] + (src.from ? ' (' + src.from + ')' : ''), text: src.text });
+    });
+    var topic = pick.indexOf('topic') >= 0 ? projTopic(p).title : '';
+    var text = CHX.buildFinalPrompt(ci.ch, { topic: topic, rules: pick.indexOf('rules') >= 0, items: items, extra: extra });
+    PJ.mutate(function (st) { var x = st.list.find(function (k) { return k.id === p.id; }); if (!x) return false; x.steps.final.fnPick = pick; x.steps.final.fnExtra = extra; });
+    var warn = [];
+    if (!topic) warn.push(projTopic(p).title ? '‘콘텐츠 주제’를 빼서 질문에 주제가 없어요.' : '이 프로젝트에 주제가 없어 질문에 주제가 들어가지 않았어요. 미리보기에 주제를 직접 적어 주세요.');
+    if (!items.length) warn.push('참고 자료를 하나도 넣지 않았어요. 이전 단계의 답변·종합 결과가 있으면 골라 주세요.');
+    if (pick.indexOf('rules') < 0) warn.push('채널 제작 규칙을 뺐어요. (마지막 줄 고정 문구·촬영 표기는 그대로 넣었어요)');
+    $('#fnWarn').textContent = warn.length ? '⚠️ ' + warn.join(' ') : '';
+    $('#fnWarn').classList.toggle('hidden', !warn.length);
+    $('#fnPrompt').value = text; $('#fnPromptCount').textContent = countText(text);
+    $('#fnPreviewBox').classList.remove('hidden');
+    try { $('#fnPreviewBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* 무시 */ }
+    toast('🎬 요청 질문을 만들었어요. 확인·수정한 뒤 보낼 AI를 고르세요.');
+  });
+  $('#fnPrompt').addEventListener('input', function () { $('#fnPromptCount').textContent = countText(this.value); });
+  $$('[data-fn-open]').forEach(function (b) { b.addEventListener('click', function () {
+    var t = $('#fnPrompt').value; if (!t.trim()) { toast('요청 질문이 비어 있어요.'); return; }
+    openAI(b.dataset.fnOpen, t);
+  }); });
+  $('#fnCopy').addEventListener('click', function () { var t = $('#fnPrompt').value; if (t.trim()) copyText(t).then(function (ok) { toast(ok ? '✅ 요청 질문을 복사했어요.' : '복사에 실패했어요.'); }); });
+
+  // 프로젝트 화면의 ⑤단계 표시 (renderProject 에서 호출)
+  function renderFinalStep(p, ci) {
+    if (fin.pid !== p.id) { finSave(); finLoad(p); }
+    else if (!fin.dirty && document.activeElement !== $('#pjFinal') && p.steps.final.finalText !== $('#pjFinal').value) {
+      // 다른 탭이 저장한 대본 (이 탭에서 고치는 중이 아닐 때만 화면에 반영)
+      fin.base = p.steps.final.finalText; $('#pjFinal').value = fin.base; finMeta();
+    }
+    renderFinalBuilder(p, ci);
+    renderVersions();
+  }
+
+  // =========================================================
+  // 기록 보관함: 빠른 질문을 새로 시작했거나 프로젝트를 삭제해도 남은 기록을 모두 다시 볼 수 있게
+  // =========================================================
+  var REC_KIND = { synth: '🧩 종합 결과', check: '✅ 검증 결과', source: '📚 출처', version: '🕘 최종 대본 버전' };
+  function recOrigin(scope, item) {
+    var m = /^p:([^:]+):(.+)$/.exec(scope || '');
+    if (m) {
+      var p = findProject(m[1]);
+      if (p) return { type: 'project', pid: m[1], step: m[2], label: '📁 ' + p.name + ' · ' + stepLabel(m[2]) };
+      return { type: 'deleted', pid: m[1], step: m[2], label: '🗑️ 삭제된 프로젝트: ' + (item.projectName || '(이름 없음)') + ' · ' + stepLabel(m[2]) };
+    }
+    var rid = (scope || '').slice(2);
+    var sv = readSaved().find(function (x) { return x.rid === rid; });
+    var q = item.question || (sv ? sv.question : '') || (state.rid === rid ? state.question : '');
+    return { type: 'quick', rid: rid, saved: sv || null, label: '⚡ 빠른 질문: ' + (shorten(q, 40) || '(질문 없음)') + (state.rid === rid && !state.project ? ' (지금 작업)' : '') };
+  }
+  function recEntries() {
+    RV.reload(); SV.reload();
+    var out = RV.data.list.map(function (r) {
+      return { id: r.id, kind: r.kind, at: r.updatedAt || r.createdAt, rec: r, origin: recOrigin(r.scope, r),
+        title: r.kind === 'synth' ? synthTitle(r.mode, r.refs.length) : r.kind === 'check' ? (r.targetLabel || '검증 결과') : (r.claim.trim() || r.title.trim() || r.url || '출처'),
+        text: r.kind === 'source' ? [r.claim, r.title, r.org, r.url, r.content, r.memo].filter(function (x) { return (x || '').trim(); }).join('\n') : r.answer };
+    });
+    SV.data.list.forEach(function (v) {
+      out.push({ id: v.id, kind: 'version', at: v.createdAt, rec: v, origin: recOrigin('p:' + v.pid + ':final', v), title: VER_REASON[v.reason] + ' · ' + countText(v.text), text: v.text });
+    });
+    return out.sort(function (a, b) { return b.at - a.at; });
+  }
+  function renderRecords() {
+    var f = $('#recFilter').value, k = $('#recKind').value, q = $('#recSearch').value.trim().toLowerCase();
+    var all = recEntries();
+    var list = all.filter(function (e) {
+      if (f && e.origin.type !== f) return false;
+      if (k && e.kind !== k) return false;
+      if (q && (e.title + '\n' + e.origin.label + '\n' + e.text).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    var cnt = { quick: 0, project: 0, deleted: 0 };
+    all.forEach(function (e) { cnt[e.origin.type]++; });
+    $('#recCount').textContent = all.length + '개';
+    $('#recStats').textContent = all.length ? '빠른 질문 ' + cnt.quick + ' · 프로젝트 ' + cnt.project + ' · 삭제된 프로젝트 ' + cnt.deleted : '';
+    var ul = $('#recList'); ul.innerHTML = '';
+    list.forEach(function (e) {
+      var li = el('li', 'rv-item rec-item' + (e.origin.type === 'deleted' ? ' rec-deleted' : '')); li.dataset.rec = e.id; li.dataset.kind = e.kind;
+      li.appendChild(el('span', 'rec-origin', e.origin.label));
+      li.appendChild(el('b', 'rv-title', REC_KIND[e.kind] + ' · ' + e.title));
+      li.appendChild(el('span', 'rv-meta', formatDate(e.at) + (e.kind === 'source' ? ' · ' + SRC_ST[e.rec.status] : (RV_AI[e.rec.ai] ? ' · ' + RV_AI[e.rec.ai] : ''))));
+      li.appendChild(el('span', 'rv-preview', shorten(e.text, 110)));
+      var row = el('div', 'row wrap');
+      row.appendChild(makeBtn('보기', 'btn sm rec-view', function () { viewText(REC_KIND[e.kind], e.text + (e.rec.memo && e.rec.memo.trim() ? '\n\n(메모) ' + e.rec.memo : ''), REC_KIND[e.kind].replace(/^\S+\s/, '')); }));
+      var go = recOpenFn(e);
+      if (go) row.appendChild(makeBtn('원래 작업 열기', 'btn sm primary rec-open', go));
+      row.appendChild(makeBtn('🗑️ 삭제', 'btn sm danger rec-del', function () {
+        var ok = e.kind === 'version' ? removeVersion(e.id) : removeRv(e.id, REC_KIND[e.kind].replace(/^\S+\s/, ''));
+        if (ok) { renderRecords(); afterReviewChange(); }
+      }));
+      li.appendChild(row);
+      ul.appendChild(li);
+    });
+    $('#recEmpty').classList.toggle('hidden', list.length > 0);
+    $('#recEmpty').textContent = all.length ? '조건에 맞는 기록이 없어요.' : '아직 보관된 종합·검증·출처 기록이나 대본 이전 버전이 없어요.';
+  }
+  var RV_PANEL = { synth: 'synth', check: 'check', source: 'sources' };
+  function recOpenFn(e) {
+    var o = e.origin;
+    if (o.type === 'project') return function () { openProject(o.pid, o.step); if (e.kind !== 'version') showRv(RV_PANEL[e.kind]); };
+    if (o.type === 'quick' && !state.project && state.rid === o.rid) return function () { showRv(RV_PANEL[e.kind]); };
+    if (o.type === 'quick' && o.saved) return function () {
+      loadItem(o.saved);
+      if (state.rid === o.rid) showRv(RV_PANEL[e.kind]);
+    };
+    return null;
+  }
+  function openRecords() { showTab('records', true); }
+  $('#recFilter').addEventListener('change', renderRecords);
+  $('#recKind').addEventListener('change', renderRecords);
+  $('#recSearch').addEventListener('input', renderRecords);
+  $('#recordsBack').addEventListener('click', function () { goBackOr('saved'); });
+  $('#openRecords').addEventListener('click', openRecords);
+  $$('.open-records').forEach(function (b) { b.addEventListener('click', openRecords); });
+  function renderRecordsCard() {
+    var n = RV.data.list.length + SV.data.list.length;
+    $('#recordsInfo').textContent = n ? '종합·검증·출처 ' + RV.data.list.length + '개 · 최종 대본 이전 버전 ' + SV.data.list.length + '개' : '아직 보관된 기록이 없어요.';
+  }
+
   // ---------- 다른 탭과 동기화 ----------
   // 다른 탭이 작성 내용을 저장했을 때
   //  · 이 탭에 고친 내용이 없으면 → 최신 내용을 그대로 불러옴
@@ -4042,7 +4485,8 @@
     }
     if (e.key === KEY_PROJECTS || e.key === null) { PJ.reload(); afterProjectChange(); }
     if (e.key === KEY_PROMPTS || e.key === null) { PR.reload(); afterPromptChange(); }
-    if (e.key === KEY_REVIEW || e.key === null) { RV.reload(); if (currentTab === 'compare' && rvPanel !== 'compare') { if (rvPanel === 'synth') renderSynth(); if (rvPanel === 'check') renderCheck(); if (rvPanel === 'sources') renderSources(); } if (currentTab === 'project') renderProject(); }
+    if (e.key === KEY_SCRIPTS || e.key === null) { SV.reload(); if (currentTab === 'project') renderVersions(); if (currentTab === 'records') renderRecords(); if (currentTab === 'saved') renderRecordsCard(); }
+    if (e.key === KEY_REVIEW || e.key === null) { RV.reload(); if (currentTab === 'records') renderRecords(); if (currentTab === 'saved') renderRecordsCard(); if (currentTab === 'compare' && rvPanel !== 'compare') { if (rvPanel === 'synth') renderSynth(); if (rvPanel === 'check') renderCheck(); if (rvPanel === 'sources') renderSources(); } if (currentTab === 'project') renderProject(); }
     if (e.key === KEY_TOPICS || e.key === null) {
       // 다른 탭에서 주제를 추가·수정·완료함 → 이 탭 화면에도 반영
       tpStore = readTopicStore(false) || tpStore;
@@ -4060,10 +4504,10 @@
   // 앱 전환(AI 앱 갔다가 돌아오기) 직전: 이 탭에서 고친 내용만 즉시 저장
   // 다시 보일 때: 그사이 다른 탭이 저장한 내용이 있는지 확인
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') writeDraft();
+    if (document.visibilityState === 'hidden') { writeDraft(); finSave(); }
     else syncDraftFromStorage();
   });
-  window.addEventListener('pagehide', function () { writeDraft(); });
+  window.addEventListener('pagehide', function () { writeDraft(); finSave(); });
 
   // ---------- 복구함 화면 (저장함 탭) ----------
   var RECOVER_REASON = {
