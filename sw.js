@@ -1,5 +1,5 @@
 /* 오프라인 캐시용 서비스 워커 (파일을 수정하면 CACHE 버전을 올려 주세요) */
-var CACHE = 'ai-triple-studio-v5';
+var CACHE = 'ai-triple-studio-v6';
 var FILES = [
   './',
   './index.html',
