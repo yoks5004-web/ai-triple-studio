@@ -1123,7 +1123,7 @@
 
   // 홈에서 채널을 열면 방문 기록을 남김 → 휴대폰 '뒤로 가기'와 ‘‹ 홈’ 버튼이 같은 동작
   function openChannel(id) {
-    if (currentChannel !== id) $('#chTopic').value = '';
+    if (currentChannel !== id) { $('#chTopic').value = ''; $('#topicSearch').value = ''; topicQuery = ''; }
     currentChannel = id;
     showTab('channel', true);
   }
@@ -1165,6 +1165,10 @@
       b.addEventListener('click', function () { applyTemplate(c.id, t.id); });
       box.appendChild(b);
     });
+    // 2-2단계: 고른 주제가 있으면 주제 칸에 넣어 둠 (직접 입력한 내용은 그대로)
+    var ct = curTopic(c.id);
+    if (ct && !$('#chTopic').value.trim()) $('#chTopic').value = ct.title;
+    renderTopics();
   }
   $('#chSettings').addEventListener('click', function () { openChEdit(currentChannel); });
   $('#chUnarchive').addEventListener('click', function () { restoreChannel(currentChannel); renderChannel(); });
@@ -1422,7 +1426,7 @@
   function archiveChannel(id) {
     var c = findCh(id);
     if (!c) { renderManage(); return; }
-    if (!confirm('‘' + c.name + '’ 채널을 보관할까요?\n· 홈 화면에서만 숨겨지고, 채널 관리 > 보관된 채널에서 언제든 복원할 수 있어요.\n· 이 채널로 만든 기록은 그대로 남아요.')) return;
+    if (!confirm('‘' + c.name + '’ 채널을 보관할까요?\n· 홈 화면에서만 숨겨지고, 채널 관리 > 보관된 채널에서 언제든 복원할 수 있어요.\n· 이 채널로 만든 기록과 주제 목록은 그대로 남아요.')) return;
     if (mutateChannels(function (st) {
       var x = st.list.find(function (k) { return k.id === id; });
       if (!x) return false;
@@ -1451,7 +1455,7 @@
       infoList([
         c.archived ? '' : '보관하면 홈에서만 숨겨지고 언제든 복원할 수 있어요. (추천)',
         '삭제하면 이 채널의 설정이 지워지고 되돌릴 수 없어요.',
-        '어느 쪽이든 이 채널로 만든 질문·답변·대본 기록과 작성 중인 내용은 지워지지 않아요.',
+        '어느 쪽이든 이 채널로 만든 질문·답변·대본 기록, 작성 중인 내용, 주제 목록과 제작 상태는 지워지지 않아요.',
         '지우기 전에 ‘채널 백업’을 받아 두면 나중에 다시 불러올 수 있어요.'
       ])
     ];
@@ -1921,10 +1925,13 @@
   $('#exportJson').addEventListener('click', function () {
     refreshSaved();
     chStore = readChannelStore(false) || chStore;
+    tpStore = readTopicStore(false) || tpStore;
     var data = { app: 'ai-triple-studio', version: 2, kind: 'full', exportedAt: new Date().toISOString(), items: saved,
-      channels: { list: chStore.list, removed: chStore.removed } };
+      channels: { list: chStore.list, removed: chStore.removed },
+      topics: { byCh: tpStore.byCh, cur: tpStore.cur } };
     downloadJSON(data, 'ai-studio-backup-' + stamp() + '.json');
-    var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 내 파일 > 다운로드)';
+    var tpN = Object.keys(tpStore.byCh).reduce(function (n, k) { return n + tpStore.byCh[k].length; }, 0);
+    var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 주제 ' + tpN + '개 · 내 파일 > 다운로드)';
     toast(msg);
     setStatus('#backupStatus', 'ok', msg);
   });
@@ -1934,7 +1941,10 @@
     chStore = readChannelStore(false) || chStore;
     var list = ids ? chStore.list.filter(function (c) { return ids.indexOf(c.id) >= 0; }) : chStore.list;
     if (!list.length) { toast('백업할 채널이 없어요.'); return; }
-    var data = { app: 'ai-triple-studio', version: 2, kind: 'channels', exportedAt: new Date().toISOString(), channels: { list: list } };
+    tpStore = readTopicStore(false) || tpStore;
+    var byCh = {}, cur = {};
+    list.forEach(function (c) { if (tpStore.byCh[c.id]) byCh[c.id] = tpStore.byCh[c.id]; if (tpStore.cur[c.id]) cur[c.id] = tpStore.cur[c.id]; });
+    var data = { app: 'ai-triple-studio', version: 2, kind: 'channels', exportedAt: new Date().toISOString(), channels: { list: list }, topics: { byCh: byCh, cur: cur } };
     var fname = list.length === 1 ? 'ai-studio-channel-' + safeName(list[0].name) + '-' + stamp() + '.json' : 'ai-studio-channels-' + stamp() + '.json';
     downloadJSON(data, fname);
     var msg = '⬇️ 채널 ' + list.length + '개를 백업 파일로 내려받았어요. (내 파일 > 다운로드)';
@@ -2011,7 +2021,7 @@
 
   // 백업 파일 해석: 1.0(기록만), 2.0 1단계(기록+채널 정보), 2-1단계(기록+채널 설정), 채널 백업
   function parseBackup(data) {
-    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '';
+    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '', topics = null;
     if (Array.isArray(data)) items = data;
     else if (data && typeof data === 'object') {
       if (Array.isArray(data.items)) items = data.items;
@@ -2021,8 +2031,10 @@
       }
       kind = data.kind === 'channels' ? 'channels' : (data.version === 2 ? 'full' : 'v1');
       exportedAt = typeof data.exportedAt === 'string' ? data.exportedAt : '';
+      if (data.topics && typeof data.topics === 'object') topics = normTopicStore(data.topics);
     }
-    if (!items && !chs.length) return null;
+    if (topics && !Object.keys(topics.byCh).length) topics = null;
+    if (!items && !chs.length && !topics) return null;
     var cleanItems = [];
     (items || []).forEach(function (s) {
       if (!s || typeof s !== 'object' || !s.id) return;
@@ -2041,9 +2053,10 @@
     var seen = {};
     chs.forEach(function (c) { var n = normChannel(c); if (n && !seen[n.id]) { seen[n.id] = true; cleanChs.push(n); } });
     var cleanRemoved = normStore({ list: [], removed: removed }).removed;
-    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items };
+    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items, topics: topics ? topics.byCh : {} };
   }
 
+  function topicSig(t) { return JSON.stringify([t.title, t.memo || '', t.status]); }
   function itemSig(s) { return JSON.stringify([s.question || '', s.answers.claude || '', s.answers.chatgpt || '', s.answers.gemini || '', s.memo || '', s.best || null]); }
 
   // 지금 저장된 내용과 비교해 무엇이 새로 더해지는지 계산
@@ -2051,7 +2064,7 @@
     var cur = readSaved();
     var byId = {};
     cur.forEach(function (s) { byId[s.id] = s; });
-    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0 };
+    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0, newTopics: [], sameTopics: 0, diffTopics: 0, dupTopics: [] };
     parsed.items.forEach(function (s) {
       var c = byId[s.id];
       if (!c) plan.newItems.push(s);
@@ -2066,6 +2079,20 @@
       if (!ex) { plan.newChs.push(c); if (names[c.name.trim()]) plan.nameClash++; }
       else if (chSig(ex) === chSig(c)) plan.sameChs++;
       else plan.diffChs.push(c);
+    });
+    // 주제: 같은 주제(같은 번호)는 건너뜀, 지금 주제는 바꾸지 않음. 같은 제목의 새 주제는 따로 표시
+    var tps = readTopicStore(false) || tpStore;
+    Object.keys(parsed.topics || {}).forEach(function (ch) {
+      var cur = tps.byCh[ch] || [];
+      var titles = {};
+      cur.forEach(function (t) { titles[normTitle(t.title)] = true; });
+      parsed.topics[ch].forEach(function (t) {
+        var ex = cur.find(function (k) { return k.id === t.id; });
+        if (ex) { if (topicSig(ex) === topicSig(t)) plan.sameTopics++; else plan.diffTopics++; return; }
+        var n = normTitle(t.title);
+        if (titles[n]) plan.dupTopics.push({ ch: ch, t: t });
+        else { plan.newTopics.push({ ch: ch, t: t }); titles[n] = true; }
+      });
     });
     return plan;
   }
@@ -2115,7 +2142,23 @@
       if (plan.diffChs.length) cs.appendChild(check('impChCopies', '설정이 다른 채널도 사본으로 추가 (보관된 채널에 넣어요, 지금 채널은 그대로)', false));
       body.push(cs);
     }
-    if (!hasItems && !hasChs) {
+    var hasTopics = plan.newTopics.length || plan.dupTopics.length;
+    var tpTotal = Object.keys(parsed.topics || {}).reduce(function (n, k) { return n + parsed.topics[k].length; }, 0);
+    if (tpTotal) {
+      var ts = el('div', 'modal-sec');
+      ts.appendChild(el('h3', null, '🗂️ 주제 목록 ' + tpTotal + '개'));
+      ts.appendChild(infoList([
+        '새 주제: ' + plan.newTopics.length + '개 (제작 상태 포함)',
+        plan.sameTopics ? '이미 있는 주제: ' + plan.sameTopics + '개 (건너뜀)' : '',
+        plan.diffTopics ? '같은 주제인데 내용·상태가 다른 것: ' + plan.diffTopics + '개 (지금 내용 유지, 건너뜀)' : '',
+        plan.dupTopics.length ? '같은 채널에 제목이 같은 주제가 이미 있는 것: ' + plan.dupTopics.length + '개 (기본: 건너뜀)' : ''
+      ]));
+      if (plan.newTopics.length) ts.appendChild(check('impTopics', '새 주제 불러오기', true));
+      if (plan.dupTopics.length) ts.appendChild(check('impTopicDups', '제목이 같은 주제도 추가', false));
+      ts.appendChild(el('p', 'hint small', '불러오지 않기로 고른 채널의 주제는 함께 건너뛰어요.'));
+      body.push(ts);
+    }
+    if (!hasItems && !hasChs && !hasTopics) {
       var none = '새로 불러올 기록이 없습니다. (이미 모두 있음)';
       toast(none);
       setStatus(statusTarget(), 'info', 'ℹ️ ' + none + ' 바뀐 것은 없어요.');
@@ -2123,7 +2166,7 @@
       showModal({ title: '새로 불러올 내용이 없어요', body: body, actions: [{ id: 'modalOk', label: '확인', cls: 'btn primary' }] });
       return;
     }
-    body.push(el('p', 'hint small', '🛡️ 지금 있는 기록과 채널은 지우거나 바꾸지 않아요. 고른 새 항목만 더해요.'));
+    body.push(el('p', 'hint small', '🛡️ 지금 있는 기록·채널·주제는 지우거나 바꾸지 않아요. 고른 새 항목만 더해요.'));
     showModal({
       title: '백업 불러오기 미리보기',
       body: body,
@@ -2133,7 +2176,10 @@
             items: opts.impItems ? opts.impItems.checked : false,
             itemCopies: opts.impItemCopies ? opts.impItemCopies.checked : false,
             chIds: plan.newChs.filter(function (c) { return opts['impCh-' + c.id] && opts['impCh-' + c.id].checked; }).map(function (c) { return c.id; }),
-            chCopies: opts.impChCopies ? opts.impChCopies.checked : false
+            chCopies: opts.impChCopies ? opts.impChCopies.checked : false,
+            topics: opts.impTopics ? opts.impTopics.checked : false,
+            topicDups: opts.impTopicDups ? opts.impTopicDups.checked : false,
+            skipChIds: plan.newChs.filter(function (c) { return !(opts['impCh-' + c.id] && opts['impCh-' + c.id].checked); }).map(function (c) { return c.id; })
           };
           setTimeout(function () { applyImport(parsed, choice); }, 0);
         } },
@@ -2160,8 +2206,16 @@
     });
     var addChs = plan.newChs.filter(function (c) { return choice.chIds.indexOf(c.id) >= 0; });
     var copyChs = choice.chCopies ? plan.diffChs : [];
+    var skipCh = {};
+    (choice.skipChIds || []).forEach(function (id) { skipCh[id] = true; });
+    var addTps = [];
+    if (choice.topics) addTps = plan.newTopics.slice();
+    if (choice.topicDups) addTps = addTps.concat(plan.dupTopics);
+    addTps = addTps.filter(function (x) { return !skipCh[x.ch]; });
 
     var beforeSaved = readSaved();
+    var beforeChRaw = null;
+    try { beforeChRaw = localStorage.getItem(KEY_CHANNELS); } catch (e) { beforeChRaw = null; }
     var savedOk = true;
     if (addItems.length) {
       var next = beforeSaved.concat(addItems);
@@ -2193,10 +2247,28 @@
       });
       if (!chOk && addItems.length) saveJSON(KEY_SAVED, beforeSaved); // 채널 저장 실패 → 기록도 원래대로
     }
+    var tpOk = true;
+    if (savedOk && chOk && addTps.length) {
+      tpOk = mutateTopics(function (st) {
+        addTps.forEach(function (x) {
+          if (!st.byCh[x.ch]) st.byCh[x.ch] = [];
+          var l = st.byCh[x.ch];
+          var t = JSON.parse(JSON.stringify(x.t));
+          if (l.some(function (k) { return k.id === t.id; })) { if (!choice.topicDups) return; t.id = newTopicId(); }
+          l.push(t);
+        });
+      });
+      if (!tpOk) {
+        // 주제 저장 실패 → 기록·채널도 원래대로
+        if (addItems.length) saveJSON(KEY_SAVED, beforeSaved);
+        if (beforeChRaw !== null) { try { localStorage.setItem(KEY_CHANNELS, beforeChRaw); } catch (e) { /* 무시 */ } chStore = readChannelStore(false) || chStore; }
+      }
+    }
     refreshSaved();
     renderSaved();
     refreshChannelViews();
-    if (!savedOk || !chOk) {
+    afterTopicChange();
+    if (!savedOk || !chOk || !tpOk) {
       importFail('저장 공간이 부족하거나 저장이 막혀 있어 불러오지 못했어요.');
       return;
     }
@@ -2204,7 +2276,9 @@
     if (addItems.length) parts.push('기록 ' + addItems.length + '개');
     if (addChs.length) parts.push('채널 ' + addChs.length + '개');
     if (copyChs.length) parts.push('채널 사본 ' + copyChs.length + '개(보관됨)');
-    var skipped = plan.sameItems + plan.sameChs + (choice.itemCopies ? 0 : plan.diffItems.length) + (choice.chCopies ? 0 : plan.diffChs.length);
+    if (addTps.length) parts.push('주제 ' + addTps.length + '개');
+    var tpAll = Object.keys(parsed.topics || {}).reduce(function (n, k) { return n + parsed.topics[k].length; }, 0);
+    var skipped = plan.sameItems + plan.sameChs + (choice.itemCopies ? 0 : plan.diffItems.length) + (choice.chCopies ? 0 : plan.diffChs.length) + (tpAll - addTps.length);
     var msg = parts.length ? '⬆️ ' + parts.join(', ') + '를 불러왔습니다.' : '선택한 항목이 없어 아무것도 불러오지 않았어요.';
     toast(msg);
     setStatus(statusTarget(), parts.length ? 'ok' : 'info', (parts.length ? '✅ ' : 'ℹ️ ') + msg.replace(/^⬆️ /, '') + (skipped ? ' 이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : ''));
@@ -2214,8 +2288,9 @@
         addItems.length ? '저장 기록 ' + addItems.length + '개를 더했어요.' : '',
         addChs.length ? '채널 ' + addChs.length + '개를 더했어요.' + (renamed ? ' (이름이 같은 ' + renamed + '개는 ‘(가져옴)’을 붙였어요)' : '') : '',
         copyChs.length ? '설정이 다른 채널 ' + copyChs.length + '개를 사본으로 보관했어요.' : '',
+        addTps.length ? '주제 ' + addTps.length + '개를 제작 상태와 함께 더했어요.' : '',
         skipped ? '이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : '',
-        '원래 있던 기록과 채널은 그대로예요.'
+        '원래 있던 기록·채널·주제는 그대로예요.'
       ])],
       actions: [{ id: 'modalOk', label: '확인', cls: 'btn primary' }]
     });
@@ -2249,6 +2324,490 @@
       }
     });
   });
+
+  // =========================================================
+  // 2-2단계: 채널별 주제 목록 · 제작 진행 상황
+  //  · 이 브라우저의 ats.topics.v1 에 채널마다 따로 저장 (채널 설정·저장 기록과 별도)
+  //  · 제작 완료는 사용자가 ‘완료’ 버튼을 누를 때만 (대본 생성·답변 저장으로 자동 완료 안 함)
+  //  · 채널을 보관하거나 삭제해도 주제 목록은 지우지 않음
+  // =========================================================
+  var KEY_TOPICS = 'ats.topics.v1';
+  var KEY_TOPICS_BAD = 'ats.topics.corrupt.v1';
+  var TOPIC_MAX = 200, MEMO_MAX = 2000;
+  var ST_LABEL = { todo: '제작 예정', doing: '제작 중', done: '제작 완료' };
+
+  function newTopicId() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function normTopic(t) {
+    if (!t || typeof t !== 'object' || !SAFE_ID.test(String(t.id || ''))) return null;
+    var title = clip(t.title, TOPIC_MAX).replace(/\s+/g, ' ').trim();
+    if (!title) return null;
+    var n = { id: String(t.id), title: title, memo: clip(t.memo, MEMO_MAX), status: ST_LABEL[t.status] ? t.status : 'todo' };
+    n.prev = n.status === 'done' && (t.prev === 'todo' || t.prev === 'doing') ? t.prev : '';
+    n.createdAt = toTime(t.createdAt) || Date.now();
+    n.updatedAt = toTime(t.updatedAt) || n.createdAt;
+    n.doneAt = n.status === 'done' ? (toTime(t.doneAt) || n.updatedAt) : 0;
+    return n;
+  }
+  function normTopicStore(d) {
+    if (!d || typeof d !== 'object' || !d.byCh || typeof d.byCh !== 'object') return null;
+    var st = { v: 1, _rev: typeof d._rev === 'number' && isFinite(d._rev) ? d._rev : 0, byCh: {}, cur: {} };
+    Object.keys(d.byCh).forEach(function (ch) {
+      if (!SAFE_ID.test(ch) || !Array.isArray(d.byCh[ch])) return;
+      var seen = {}, list = [];
+      d.byCh[ch].forEach(function (t) { var n = normTopic(t); if (n && !seen[n.id]) { seen[n.id] = true; list.push(n); } });
+      if (list.length) st.byCh[ch] = list;
+    });
+    if (d.cur && typeof d.cur === 'object') {
+      Object.keys(d.cur).forEach(function (ch) {
+        var id = d.cur[ch];
+        if (st.byCh[ch] && st.byCh[ch].some(function (t) { return t.id === id; })) st.cur[ch] = id;
+      });
+    }
+    return st;
+  }
+  var tpBroken = false;
+  function readTopicStore(init) {
+    var raw = null;
+    try { raw = localStorage.getItem(KEY_TOPICS); } catch (e) { raw = null; }
+    if (raw === null) return { v: 1, _rev: 0, byCh: {}, cur: {} }; // 처음에는 아무것도 쓰지 않음
+    var parsed = null;
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+    var st = normTopicStore(parsed);
+    if (st) return st;
+    if (!init) return null;
+    // 읽을 수 없는 주제 목록: 원본을 따로 보관 (덮어쓰지 않음)
+    try { if (localStorage.getItem(KEY_TOPICS_BAD) === null) localStorage.setItem(KEY_TOPICS_BAD, raw); } catch (e) { /* 무시 */ }
+    tpBroken = true;
+    return { v: 1, _rev: 0, byCh: {}, cur: {} };
+  }
+  var tpStore = readTopicStore(true);
+
+  // 주제 목록 바꾸기: 매번 새로 읽은 뒤 바꿔서 기록 (다른 탭이 더한 주제를 지우지 않음). 실패하면 그대로
+  function mutateTopics(fn) {
+    var fresh = readTopicStore(false) || tpStore;
+    var next = JSON.parse(JSON.stringify(fresh));
+    if (fn(next) === false) return false;
+    Object.keys(next.byCh).forEach(function (ch) { if (!next.byCh[ch].length) { delete next.byCh[ch]; delete next.cur[ch]; } });
+    next._rev = (fresh._rev || 0) + 1;
+    next._tab = TAB_ID;
+    next._at = Date.now();
+    if (!saveJSON(KEY_TOPICS, next)) { tpStore = fresh; return false; }
+    tpStore = normTopicStore(next);
+    return true;
+  }
+  function topicsOf(ch) { return tpStore.byCh[ch] || []; }
+  function findTopic(ch, id) { return topicsOf(ch).find(function (t) { return t.id === id; }) || null; }
+  function curTopic(ch) { return findTopic(ch, tpStore.cur[ch]); }
+
+  // ---- 중복 확인 (같은 채널 안에서만, 등록을 막지는 않음) ----
+  function normTitle(s) {
+    var t = String(s || '').toLowerCase();
+    if (t.normalize) t = t.normalize('NFC');
+    return t.replace(/[\s.,!?·…~'"“”‘’`()\[\]{}<>:;\-_\/\\|+=*&^%$#@，。！？、「」『』《》〈〉]+/g, '');
+  }
+  function bigrams(s) { var m = {}; for (var i = 0; i < s.length - 1; i++) { var g = s.slice(i, i + 2); m[g] = (m[g] || 0) + 1; } return m; }
+  function similarity(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.length >= 4 && b.length >= 4 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0)) return 0.9;
+    if (a.length < 2 || b.length < 2) return 0;
+    var A = bigrams(a), B = bigrams(b), inter = 0, total = 0;
+    Object.keys(A).forEach(function (g) { total += A[g]; if (B[g]) inter += Math.min(A[g], B[g]); });
+    Object.keys(B).forEach(function (g) { total += B[g]; });
+    return total ? (2 * inter) / total : 0;
+  }
+  var SIMILAR_MIN = 0.7; // 앞부분만 같은 다른 주제(예: 에어프라이어 감자 / 고구마)는 경고하지 않을 정도
+  // title 을 list 와 비교 → { same: [주제], similar: [주제] }
+  function dupCheck(title, list, exceptId) {
+    var n = normTitle(title), r = { same: [], similar: [] };
+    if (!n) return r;
+    list.forEach(function (t) {
+      if (t.id === exceptId) return;
+      var m = normTitle(t.title);
+      if (m === n) r.same.push(t);
+      else if (similarity(n, m) >= SIMILAR_MIN) r.similar.push(t);
+    });
+    return r;
+  }
+  function dupLines(d) {
+    var lines = [];
+    d.same.slice(0, 5).forEach(function (t) { lines.push('같은 주제: ‘' + t.title + '’ (' + ST_LABEL[t.status] + ')'); });
+    d.similar.slice(0, 5).forEach(function (t) { lines.push('비슷한 주제: ‘' + t.title + '’ (' + ST_LABEL[t.status] + ')'); });
+    var more = d.same.length + d.similar.length - lines.length;
+    if (more > 0) lines.push('그 밖에 ' + more + '개');
+    return lines;
+  }
+
+  // 붙여넣은 글을 줄 단위로 주제로 나눔 (앞의 번호·글머리표는 떼어 냄)
+  function splitTopics(text) {
+    return String(text || '').replace(/\r\n?/g, '\n').split('\n').map(function (l) {
+      return l.replace(/^\s*(?:[-*•·▪◦●○■□✔✅☐☑]+|\(?\d{1,3}[.)]|\d{1,3}\s*번[.)]?)\s+/, '').replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
+    }).filter(Boolean);
+  }
+
+  // ---- 진행 상황 ----
+  function topicStats(ch) {
+    var list = topicsOf(ch), s = { total: list.length, todo: 0, doing: 0, done: 0 };
+    list.forEach(function (t) { s[t.status]++; });
+    s.left = s.todo + s.doing;
+    s.rate = s.total ? Math.round((s.done / s.total) * 100) : 0;
+    return s;
+  }
+  // 다음 제작 주제: 지금 주제 다음부터 목록 순서대로 첫 미완료 주제 (끝까지 가면 처음부터)
+  function nextTopic(ch) {
+    var list = topicsOf(ch);
+    if (!list.length) return null;
+    var cur = tpStore.cur[ch];
+    var start = cur ? list.findIndex(function (t) { return t.id === cur; }) : -1;
+    for (var k = 1; k <= list.length; k++) {
+      var t = list[(start + k + list.length) % list.length];
+      if (start >= 0 && t.id === cur) continue;
+      if (t.status !== 'done') return t;
+    }
+    return null;
+  }
+
+  // ---- 화면 ----
+  var topicQuery = '';
+  function renderTopics() {
+    var ch = currentChannel;
+    if (!findCh(ch)) return;
+    var list = topicsOf(ch);
+    var s = topicStats(ch);
+    // 진행 상황
+    $('#pgTotal').textContent = s.total;
+    $('#pgTodo').textContent = s.todo;
+    $('#pgDoing').textContent = s.doing;
+    $('#pgDone').textContent = s.done;
+    $('#pgLeft').textContent = s.left;
+    $('#pgRate').textContent = '완료율 ' + s.rate + '%';
+    $('#pgFill').style.width = s.rate + '%';
+    var bar = $('#pgBar');
+    bar.setAttribute('aria-valuenow', String(s.rate));
+    bar.setAttribute('aria-valuetext', '완료 ' + s.done + '편 / 전체 ' + s.total + '편 (' + s.rate + '%)');
+    var nx = nextTopic(ch);
+    var cur = curTopic(ch);
+    $('#pgNext').textContent = nx ? nx.title : (!s.total ? '아직 주제가 없어요. 아래 주제 목록에 추가해 보세요.' : (s.left ? '다른 미완료 주제가 없어요.' : '🎉 모든 주제를 완료했어요.'));
+    $('#pgNext').classList.toggle('muted', !nx);
+    $('#nextTopic').disabled = !nx;
+    $('#nextTopic').textContent = cur ? '⏭️ 다음 주제 제작' : '▶️ 다음 주제 제작 (첫 미완료 주제)';
+
+    // 지금 만드는 주제
+    var box = $('#curTopic');
+    box.classList.toggle('hidden', !cur);
+    if (cur) {
+      $('#curTitle').textContent = cur.title;
+      var badge = $('#curStatus');
+      badge.className = 'st-badge st-' + cur.status;
+      badge.textContent = ST_LABEL[cur.status];
+      $('#curStart').classList.toggle('hidden', cur.status !== 'todo');
+      $('#curDone').classList.toggle('hidden', cur.status === 'done');
+      $('#curUndo').classList.toggle('hidden', cur.status !== 'done');
+      $('#curMemo').textContent = cur.memo ? '📝 ' + shorten(cur.memo, 80) : '';
+      $('#curMemo').classList.toggle('hidden', !cur.memo);
+    }
+
+    // 주제 목록
+    $('#topicCount').textContent = s.total + '개';
+    var q = normTitle(topicQuery);
+    var shown = q ? list.filter(function (t) { return normTitle(t.title + t.memo).indexOf(q) >= 0; }) : list;
+    var ol = $('#topicList');
+    ol.innerHTML = '';
+    shown.forEach(function (t) {
+      var i = list.indexOf(t);
+      var li = el('li', 'topic-item st-' + t.status + (cur && cur.id === t.id ? ' current' : ''));
+      li.dataset.topic = t.id;
+      var main = el('button', 'tp-main');
+      main.type = 'button';
+      main.setAttribute('aria-label', (i + 1) + '번 ' + t.title + ', ' + ST_LABEL[t.status] + '. 이 주제로 제작하기');
+      main.appendChild(el('span', 'tp-num', String(i + 1)));
+      var body = el('span', 'tp-body');
+      body.appendChild(el('span', 'tp-title', t.title));
+      var meta = el('span', 'tp-meta');
+      meta.appendChild(el('span', 'st-badge st-' + t.status, ST_LABEL[t.status]));
+      if (cur && cur.id === t.id) meta.appendChild(el('span', 'tp-cur', '🎯 지금 주제'));
+      body.appendChild(meta);
+      if (t.memo) body.appendChild(el('span', 'tp-memo', '📝 ' + shorten(t.memo, 60)));
+      main.appendChild(body);
+      main.addEventListener('click', function () { selectTopic(ch, t.id); });
+      var side = el('div', 'tp-side');
+      var up = makeBtn('▲', 'btn sm tp-up', function () { moveTopic(ch, t.id, -1); });
+      up.setAttribute('aria-label', t.title + ' 위로');
+      up.disabled = !!q || i === 0;
+      var dn = makeBtn('▼', 'btn sm tp-down', function () { moveTopic(ch, t.id, 1); });
+      dn.setAttribute('aria-label', t.title + ' 아래로');
+      dn.disabled = !!q || i === list.length - 1;
+      var ed = makeBtn('✏️', 'btn sm tp-edit', function () { editTopic(ch, t.id); });
+      ed.setAttribute('aria-label', t.title + ' 수정·상태 변경');
+      side.appendChild(up); side.appendChild(dn); side.appendChild(ed);
+      li.appendChild(main); li.appendChild(side);
+      ol.appendChild(li);
+    });
+    var empty = $('#topicEmpty');
+    empty.classList.toggle('hidden', shown.length > 0);
+    empty.textContent = list.length ? '‘' + topicQuery.trim() + '’ 검색 결과가 없어요.' : '아직 주제가 없어요. 위에서 하나씩 추가하거나, 여러 줄을 붙여넣어 한꺼번에 추가하세요.';
+    $('#topicSearchHint').classList.toggle('hidden', !q);
+  }
+
+  function afterTopicChange() { if (currentTab === 'channel') renderTopics(); }
+
+  // 주제 고르기 → 작업 메뉴의 주제 칸에 넣음 (상태는 바꾸지 않음)
+  function selectTopic(ch, id, msg) {
+    var t = findTopic(ch, id);
+    if (!t) { afterTopicChange(); return; }
+    if (tpStore.cur[ch] !== id && !mutateTopics(function (st) {
+      if (!(st.byCh[ch] || []).some(function (x) { return x.id === id; })) return false;
+      st.cur[ch] = id;
+    })) { toast('저장하지 못했어요. 지금 내용은 그대로예요.'); afterTopicChange(); return; }
+    $('#chTopic').value = t.title;
+    afterTopicChange();
+    var card = $('#chTaskCard');
+    if (card && card.scrollIntoView) { try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { card.scrollIntoView(); } }
+    toast(msg || '🎯 ‘' + shorten(t.title, 24) + '’ 주제를 골랐어요. 아래 작업을 누르세요.');
+  }
+
+  function setTopicStatus(ch, id, status) {
+    var t0 = findTopic(ch, id);
+    if (!t0 || !ST_LABEL[status]) return false;
+    var ok = mutateTopics(function (st) {
+      var t = (st.byCh[ch] || []).find(function (x) { return x.id === id; });
+      if (!t || t.status === status) return false;
+      if (status === 'done') { t.prev = t.status; t.doneAt = Date.now(); }
+      else { t.prev = ''; t.doneAt = 0; }
+      t.status = status;
+      t.updatedAt = Date.now();
+    });
+    afterTopicChange();
+    return ok;
+  }
+
+  $('#nextTopic').addEventListener('click', function () {
+    var ch = currentChannel;
+    var cur = curTopic(ch);
+    var nx = nextTopic(ch);
+    if (!nx) { afterTopicChange(); return; }
+    var note = cur && cur.status !== 'done' ? ' (‘' + shorten(cur.title, 14) + '’은(는) ' + ST_LABEL[cur.status] + ' 상태 그대로예요)' : '';
+    selectTopic(ch, nx.id, '⏭️ 다음 주제: ‘' + shorten(nx.title, 20) + '’' + note);
+  });
+  $('#curStart').addEventListener('click', function () {
+    var c = curTopic(currentChannel);
+    if (c && setTopicStatus(currentChannel, c.id, 'doing')) toast('▶ ‘' + shorten(c.title, 20) + '’ 제작 중으로 바꿨어요.');
+  });
+  $('#curDone').addEventListener('click', function () {
+    var c = curTopic(currentChannel);
+    if (c && setTopicStatus(currentChannel, c.id, 'done')) toast('✅ ‘' + shorten(c.title, 20) + '’ 제작 완료! 잘못 눌렀다면 ‘완료 취소’를 누르세요.');
+  });
+  $('#curUndo').addEventListener('click', function () {
+    var c = curTopic(currentChannel);
+    if (!c) return;
+    var back = c.prev || 'doing';
+    if (setTopicStatus(currentChannel, c.id, back)) toast('↩️ ‘' + shorten(c.title, 20) + '’ 을(를) ' + ST_LABEL[back] + '(으)로 되돌렸어요.');
+  });
+  $('#curClear').addEventListener('click', function () {
+    var ch = currentChannel;
+    if (!tpStore.cur[ch]) return;
+    if (mutateTopics(function (st) { delete st.cur[ch]; })) { $('#chTopic').value = ''; toast('주제 선택을 해제했어요. 상태는 그대로예요.'); }
+    afterTopicChange();
+  });
+  $('#curEdit').addEventListener('click', function () { var c = curTopic(currentChannel); if (c) editTopic(currentChannel, c.id); });
+
+  function moveTopic(ch, id, dir) {
+    var ok = mutateTopics(function (st) {
+      var l = st.byCh[ch] || [];
+      var i = l.findIndex(function (t) { return t.id === id; }), j = i + dir;
+      if (i < 0 || j < 0 || j >= l.length) return false;
+      var tmp = l[i]; l[i] = l[j]; l[j] = tmp;
+    });
+    afterTopicChange();
+    if (ok) {
+      var btn = $('#topicList [data-topic="' + id + '"] ' + (dir < 0 ? '.tp-up' : '.tp-down'));
+      if (btn && !btn.disabled) { try { btn.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } }
+    }
+  }
+
+  // ---- 하나씩 추가 ----
+  function addTopics(ch, titles, status) {
+    var added = [];
+    var ok = mutateTopics(function (st) {
+      if (!st.byCh[ch]) st.byCh[ch] = [];
+      titles.forEach(function (title) {
+        var now = Date.now();
+        var t = { id: newTopicId(), title: title, memo: '', status: status || 'todo', prev: '', createdAt: now, updatedAt: now, doneAt: status === 'done' ? now : 0 };
+        st.byCh[ch].push(t);
+        added.push(t);
+      });
+    });
+    afterTopicChange();
+    return ok ? added : null;
+  }
+  function addOne() {
+    var ch = currentChannel;
+    var input = $('#topicInput');
+    var title = input.value.replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
+    if (!title) { toast('주제를 입력하세요.'); input.focus(); return; }
+    function doAdd() {
+      if (addTopics(ch, [title], 'todo')) { input.value = ''; toast('➕ 주제를 추가했어요. (제작 예정)'); }
+      else toast('저장하지 못했어요. 지금 목록은 그대로예요.');
+    }
+    var d = dupCheck(title, topicsOf(ch));
+    if (!d.same.length && !d.similar.length) { doAdd(); return; }
+    showModal({
+      title: d.same.length ? '⚠️ 같은 주제가 이미 있어요' : 'ℹ️ 비슷한 주제가 있어요',
+      body: [el('p', null, '‘' + title + '’'), infoList(dupLines(d)),
+        el('p', 'hint small', d.same.length ? '띄어쓰기·문장부호만 다른 경우도 같은 주제로 봐요. 그래도 등록할지 정해 주세요.' : '참고용 안내예요. 등록할지 정해 주세요.')],
+      actions: [
+        { id: 'dupAdd', label: '그래도 등록', cls: 'btn primary', onClick: doAdd },
+        { id: 'dupCancel', label: '등록 안 함', cls: 'btn ghost' }
+      ]
+    });
+  }
+  $('#topicAddBtn').addEventListener('click', addOne);
+  $('#topicInput').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addOne(); } });
+  $('#topicSearch').addEventListener('input', function () { topicQuery = this.value; renderTopics(); });
+
+  // ---- 여러 개 한꺼번에 (기존 제작 주제 등록 포함) ----
+  function openBulk(asDone) {
+    var ch = currentChannel;
+    var ta = el('textarea', 'bulk-input');
+    ta.id = 'bulkText';
+    ta.rows = 6;
+    ta.placeholder = '한 줄에 주제 하나씩 붙여넣으세요.\n예)\n1. 기초연금 신청 방법\n2. 노인 일자리 지원금';
+    var stBox = el('div', 'check-list');
+    function radio(val, label, on) {
+      var lab = el('label', 'check-row');
+      var r = el('input'); r.type = 'radio'; r.name = 'bulkStatus'; r.value = val; r.checked = on; r.id = 'bulkSt-' + val;
+      lab.appendChild(r); lab.appendChild(el('span', null, label));
+      stBox.appendChild(lab);
+    }
+    radio('todo', '앞으로 만들 주제 (제작 예정)', !asDone);
+    radio('done', '이미 만든 주제 (기존 제작 주제 → 제작 완료로 등록)', !!asDone);
+    showModal({
+      title: asDone ? '✅ 기존 제작 주제 등록' : '📋 여러 주제 한꺼번에 추가',
+      body: [ta, el('p', 'hint small', '줄마다 주제 하나로 나눠요. 앞의 번호(1. 2.)나 글머리표(-, •)는 빼고 등록해요. 빈 줄은 건너뛰어요.'), el('p', 'field-label', '등록할 상태'), stBox],
+      actions: [
+        { id: 'bulkNext', label: '확인하기', cls: 'btn primary', onClick: function () {
+          var titles = splitTopics(ta.value);
+          if (!titles.length) { toast('붙여넣은 주제가 없어요.'); return false; }
+          var status = ($('input[name="bulkStatus"]:checked', stBox) || {}).value === 'done' ? 'done' : 'todo';
+          setTimeout(function () { previewBulk(ch, titles, status); }, 0);
+        } },
+        { id: 'bulkCancel', label: '취소', cls: 'btn ghost' }
+      ]
+    });
+    setTimeout(function () { try { ta.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } }, 50);
+  }
+  $('#topicBulkBtn').addEventListener('click', function () { openBulk(false); });
+  $('#topicDoneBtn').addEventListener('click', function () { openBulk(true); });
+
+  // 붙여넣은 주제마다 중복 확인 결과를 보여 주고, 사용자가 고른 것만 등록
+  function previewBulk(ch, titles, status) {
+    var existing = topicsOf(ch);
+    var rows = [], sameN = 0, simN = 0;
+    var box = el('div', 'check-list bulk-list');
+    titles.forEach(function (title, i) {
+      var earlier = titles.slice(0, i).map(function (x, k) { return { id: 'new' + k, title: x, status: 'new' }; });
+      var d = dupCheck(title, existing);
+      var inPaste = earlier.some(function (x) { return normTitle(x.title) === normTitle(title); });
+      var kind = d.same.length || inPaste ? 'same' : (d.similar.length ? 'similar' : 'new');
+      if (kind === 'same') sameN++; else if (kind === 'similar') simN++;
+      var lab = el('label', 'check-row bulk-row k-' + kind);
+      var cb = el('input'); cb.type = 'checkbox'; cb.checked = kind !== 'same'; cb.id = 'bulk-' + i;
+      var tx = el('span', 'bulk-text');
+      tx.appendChild(el('span', 'bulk-title', title));
+      var why = kind === 'same' ? (d.same.length ? '⚠️ 같은 주제 있음: ‘' + d.same[0].title + '’' : '⚠️ 붙여넣은 목록 안에서 겹침') : (kind === 'similar' ? 'ℹ️ 비슷한 주제: ‘' + d.similar[0].title + '’' : '');
+      if (why) tx.appendChild(el('span', 'bulk-why', why));
+      lab.appendChild(cb); lab.appendChild(tx);
+      box.appendChild(lab);
+      rows.push({ title: title, cb: cb });
+    });
+    var summary = ['붙여넣은 주제 ' + titles.length + '개 · 등록 상태: ' + ST_LABEL[status],
+      sameN ? '⚠️ 같은 주제 ' + sameN + '개는 기본으로 빼 두었어요. 등록하려면 체크하세요.' : '',
+      simN ? 'ℹ️ 비슷한 주제 ' + simN + '개는 참고용이에요. 그대로 등록돼요.' : ''];
+    showModal({
+      title: '등록할 주제 확인',
+      body: [infoList(summary), box],
+      actions: [
+        { id: 'bulkAdd', label: '고른 주제 등록', cls: 'btn primary', onClick: function () {
+          var pickTitles = rows.filter(function (r) { return r.cb.checked; }).map(function (r) { return r.title; });
+          if (!pickTitles.length) { toast('고른 주제가 없어요.'); return false; }
+          var added = addTopics(ch, pickTitles, status);
+          if (added) toast('➕ 주제 ' + added.length + '개를 등록했어요. (' + ST_LABEL[status] + ')');
+          else toast('저장하지 못했어요. 지금 목록은 그대로예요.');
+        } },
+        { id: 'bulkBack', label: '취소', cls: 'btn ghost' }
+      ]
+    });
+  }
+
+  // ---- 수정 · 상태 · 메모 · 삭제 ----
+  function editTopic(ch, id) {
+    var t = findTopic(ch, id);
+    if (!t) { afterTopicChange(); return; }
+    var openedAt = t.updatedAt;
+    var ti = el('input', 'text-input'); ti.id = 'tpTitle'; ti.type = 'text'; ti.maxLength = TOPIC_MAX; ti.value = t.title;
+    var memo = el('textarea', 'tp-memo-input'); memo.id = 'tpMemo'; memo.rows = 3; memo.maxLength = MEMO_MAX; memo.value = t.memo; memo.placeholder = '간단한 메모 (예: 참고 자료, 촬영 아이디어)';
+    var stBox = el('div', 'st-pick');
+    ['todo', 'doing', 'done'].forEach(function (s) {
+      var lab = el('label', 'st-opt st-' + s);
+      var r = el('input'); r.type = 'radio'; r.name = 'tpStatus'; r.value = s; r.checked = t.status === s; r.id = 'tpSt-' + s;
+      lab.appendChild(r); lab.appendChild(el('span', null, ST_LABEL[s]));
+      stBox.appendChild(lab);
+    });
+    function lab(text, forId) { var l = el('label', 'field-label', text); l.htmlFor = forId; return l; }
+    showModal({
+      title: '✏️ 주제 수정',
+      body: [lab('주제', 'tpTitle'), ti, lab('메모 (선택)', 'tpMemo'), memo, el('p', 'field-label', '제작 상태'), stBox,
+        el('p', 'hint small', '‘제작 완료’는 여기서 직접 고르거나 ‘완료’ 버튼을 눌러야만 바뀌어요. 잘못 고르면 다시 바꾸면 돼요.')],
+      actions: [
+        { id: 'tpSave', label: '저장', cls: 'btn primary', onClick: function () {
+          var title = ti.value.replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
+          if (!title) { toast('주제는 비워 둘 수 없어요.'); return false; }
+          var status = ($('input[name="tpStatus"]:checked', stBox) || {}).value || t.status;
+          var fresh = readTopicStore(false) || tpStore;
+          var ft = (fresh.byCh[ch] || []).find(function (x) { return x.id === id; });
+          if (!ft) { toast('다른 탭에서 지운 주제예요. 다시 추가해 주세요.'); tpStore = fresh; afterTopicChange(); return; }
+          if (ft.updatedAt !== openedAt && !confirm('다른 탭에서 이 주제가 바뀌었어요.\n내 수정으로 저장할까요?')) return false;
+          function save() {
+            var ok = mutateTopics(function (st) {
+              var x = (st.byCh[ch] || []).find(function (k) { return k.id === id; });
+              if (!x) return false;
+              x.title = title; x.memo = clip(memo.value, MEMO_MAX);
+              if (x.status !== status) {
+                if (status === 'done') { x.prev = x.status; x.doneAt = Date.now(); } else { x.prev = ''; x.doneAt = 0; }
+                x.status = status;
+              }
+              x.updatedAt = Date.now();
+            });
+            if (ok && tpStore.cur[ch] === id && currentTab === 'channel') $('#chTopic').value = title;
+            afterTopicChange();
+            toast(ok ? '✅ 주제를 저장했어요.' : '저장하지 못했어요. 지금 내용은 그대로예요.');
+          }
+          var d = normTitle(title) !== normTitle(t.title) ? dupCheck(title, topicsOf(ch), id) : { same: [], similar: [] };
+          if (!d.same.length && !d.similar.length) { save(); return; }
+          setTimeout(function () {
+            showModal({
+              title: d.same.length ? '⚠️ 같은 주제가 이미 있어요' : 'ℹ️ 비슷한 주제가 있어요',
+              body: [el('p', null, '‘' + title + '’'), infoList(dupLines(d))],
+              actions: [{ id: 'dupAdd', label: '그래도 저장', cls: 'btn primary', onClick: save }, { id: 'dupCancel', label: '저장 안 함', cls: 'btn ghost' }]
+            });
+          }, 0);
+        } },
+        { id: 'tpDelete', label: '🗑️ 삭제', cls: 'btn danger', onClick: function () {
+          if (!confirm('‘' + t.title + '’ 주제를 목록에서 지울까요?\n(저장함의 기록은 지워지지 않아요)')) return false;
+          var ok = mutateTopics(function (st) {
+            var l = st.byCh[ch] || [];
+            var i = l.findIndex(function (k) { return k.id === id; });
+            if (i < 0) return false;
+            l.splice(i, 1);
+            if (st.cur[ch] === id) delete st.cur[ch];
+          });
+          afterTopicChange();
+          toast(ok ? '🗑️ 주제를 지웠어요.' : '이미 지워졌거나 저장하지 못했어요.');
+        } },
+        { id: 'tpCancel', label: '취소', cls: 'btn ghost' }
+      ]
+    });
+  }
 
   // ---------- 다른 탭과 동기화 ----------
   // 다른 탭이 작성 내용을 저장했을 때
@@ -2299,6 +2858,11 @@
       // 다른 탭에서 채널을 추가·수정·보관·삭제함 → 이 탭 화면에도 반영 (고치던 설정 화면은 그대로 두고 알림)
       chStore = readChannelStore(false) || chStore;
       refreshChannelViews();
+    }
+    if (e.key === KEY_TOPICS || e.key === null) {
+      // 다른 탭에서 주제를 추가·수정·완료함 → 이 탭 화면에도 반영
+      tpStore = readTopicStore(false) || tpStore;
+      afterTopicChange();
     }
     if (e.key === KEY_PREFS) {
       prefs = normalizePrefs(loadJSON(KEY_PREFS, null));
@@ -2400,6 +2964,7 @@
   renderRecovery();
   showTab(routeFromHash());
   if (chBroken) toast('⚠️ 채널 설정을 읽을 수 없어 기본 채널로 다시 시작했어요. (원본은 따로 보관했어요)');
+  else if (tpBroken) toast('⚠️ 주제 목록을 읽을 수 없어 원본을 따로 보관했어요. 백업 파일로 다시 불러올 수 있어요.');
 
   // 오프라인 지원 / 홈 화면 설치 (https 또는 localhost 에서만 동작)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

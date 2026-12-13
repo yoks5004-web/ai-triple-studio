@@ -85,12 +85,19 @@ rec('기본 설정값: 오디오 드라마 제작 원칙 문구', D('audio-drama
 const ui = read('js/app.js') + read('index.html') + read('README.md');
 rec('화면·안내 문서에도 표기 변형 없음', !/포맷|정면 ?항공샷|쇼츠포멧:|포멧:요리/.test(ui));
 rec('채널 설정은 별도 저장 키(ats.channels.v1), 기존 키 이름 유지', /KEY_CHANNELS = 'ats\.channels\.v1'/.test(read('js/app.js')) && ['ats.draft.v1', 'ats.saved.v1', 'ats.prefs.v1', 'ats.undo.v1', 'ats.recover.v1'].every(k => read('js/app.js').includes("'" + k + "'")));
-rec('앱 코드에 기존 저장 키 삭제 코드 없음', !/removeItem\((KEY_SAVED|KEY_DRAFT|KEY_PREFS|KEY_CHANNELS|KEY_RECOVER)\)/.test(read('js/app.js')) && !/localStorage\.clear\(/.test(read('js/app.js')));
+rec('앱 코드에 기존 저장 키 삭제 코드 없음', !/removeItem\((KEY_SAVED|KEY_DRAFT|KEY_PREFS|KEY_CHANNELS|KEY_RECOVER|KEY_TOPICS)\)/.test(read('js/app.js')) && !/localStorage\.clear\(/.test(read('js/app.js')));
+rec('주제 목록은 별도 저장 키(ats.topics.v1)', /KEY_TOPICS = 'ats\.topics\.v1'/.test(read('js/app.js')));
+rec('주제 완료는 사용자 버튼으로만 (저장·질문 만들기 코드에서 완료 처리 없음)', (() => {
+  const app = read('js/app.js');
+  const body = (mark, end) => { const i = app.indexOf(mark); return i < 0 ? null : app.slice(i, app.indexOf(end, i)); };
+  const parts = [body('function applyTemplate(', '\n  }\n'), body("$('#saveResult').addEventListener", '\n  });\n'), body('function commitDraft(', '\n')];
+  return parts.every(x => x !== null && x.length > 20 && !/'done'|mutateTopics|setTopicStatus/.test(x)) && !/'done'/.test(read('js/channels.js'));
+})());
 
 // ---- 5. 서비스 워커 캐시 ----
 const sw = read('sw.js');
 const pre = (sw.match(/var FILES = \[([\s\S]*?)\];/) || [])[1] || '';
-rec('서비스 워커 캐시 이름 v5', /var CACHE = 'ai-triple-studio-v5';/.test(sw));
+rec('서비스 워커 캐시 이름 v6', /var CACHE = 'ai-triple-studio-v6';/.test(sw));
 rec('미리 캐시 목록에 tests 폴더 없음', !pre.includes('tests'));
 const NO_CACHE = eval((sw.match(/var NO_CACHE = (\/.*\/);/) || [])[1]);
 rec('실행 중 캐시 제외 규칙: tests·README·package', ['/ai-triple-studio/tests/lib.js', '/ai-triple-studio/tests/.output/x.json', '/ai-triple-studio/README.md', '/ai-triple-studio/tests/package.json'].every(p => NO_CACHE.test(p))
