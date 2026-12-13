@@ -400,6 +400,129 @@
     return join([[base]].concat(blocks));
   }
 
+  // ---------- 4단계: 답변 종합 · 사실 검증 요청 질문 ----------
+  // 앱은 직접 분석·조사하지 않음. 사용자가 AI에 붙여넣을 "요청 질문"만 만든다.
+  var SYNTH_MODES = [
+    { id: 'merge', title: '세 AI 답변의 장점만 모으기',
+      lines: ['- 각 답변에서 좋은 부분만 골라 하나로 모아 줘.', '- 모은 내용마다 어느 AI 답변에서 가져왔는지 표시해 줘.'] },
+    { id: 'diff', title: '공통점과 차이점 분석',
+      lines: ['- 답변들의 공통점과 차이점을 나눠서 정리해 줘.', '- 차이가 나는 부분은 어느 AI가 무엇이라고 했는지 나란히 보여 줘.'] },
+    { id: 'fill', title: '부족한 내용 보완',
+      lines: ['- 답변들에 빠졌거나 설명이 부족한 내용을 찾아 줘.', '- 보완할 내용을 제안하되, 근거가 필요한 내용은 \'확인 필요\'로 표시해 줘.'] },
+    { id: 'errors', title: '잘못된 정보 및 모순 찾기',
+      lines: ['- 틀렸을 가능성이 있는 정보, 답변끼리 서로 맞지 않는 내용, 한 답변 안의 모순을 찾아 줘.', '- 각각 어느 답변의 어느 문장인지와 왜 의심스러운지 적어 줘.'] },
+    { id: 'pick', title: '가장 적합한 답변 선정 요청',
+      lines: ['- 원래 질문과 채널 제작 규칙에 가장 잘 맞는 답변 하나를 골라 줘.', '- 고른 이유와 그 답변에서 고쳐야 할 점도 적어 줘.'] },
+    { id: 'new', title: '새로운 통합 답변 작성 요청',
+      lines: ['- 답변들을 바탕으로 원래 질문에 대한 새 통합 답변을 써 줘.', '- 답변들에 없는 새로운 사실은 넣지 말고, 확인되지 않은 내용은 \'확인 필요\'로 표시해 줘.'] }
+  ];
+  function synthMode(id) { for (var i = 0; i < SYNTH_MODES.length; i++) if (SYNTH_MODES[i].id === id) return SYNTH_MODES[i]; return null; }
+
+  // 채널별 검토 기준 (기본 채널은 정해진 기준, 새 채널은 그 채널의 설정과 사실 검증 여부를 따름)
+  var CHECK_FOCUS = {
+    'senior-tips': ['실생활에서 바로 따라 할 수 있는지 (실생활 적용 가능성)', '건강·안전에 위험이 없는지 (안전성)', '어르신이 이해하기 쉬운 설명인지'],
+    'senior-policy': ['최신 공식 자료(정부·지자체 공고·보도자료) 기준인지', '지원 금액', '지원 대상과 조건', '신청 기간과 신청 방법', '확정된 정책과 예정(발표 예정·추진 중) 정책 구분'],
+    'salary-lab': ['경제용어 정의의 정확성', '계산 과정과 숫자 오류', '세금·금융 제도 내용과 기준 시점'],
+    'cooking-shorts': ['재료 계량', '조리 시간 (5분 이내인지)', '조리 순서', '식품 안전 (충분히 익힘·보관·알레르기 주의)'],
+    'history-shorts': ['역사적 사실', '인물', '연도와 날짜', '기록(사료)으로 확인되는 내용과 추측·전설 구분'],
+    'audio-drama': ['등장인물 설정 (이름·나이·관계·성격·말투)', '사건 연결', '시간 흐름', '이야기 모순']
+  };
+  function isFiction(ch) { return !!ch && ((ch.builtin || ch.id) === 'audio-drama' || ch.format === 'audio'); }
+  function checkFocus(ch) {
+    if (!ch) return [];
+    var f = CHECK_FOCUS[ch.builtin] || CHECK_FOCUS[ch.id];
+    if (f) return f.slice();
+    if (isFiction(ch)) return CHECK_FOCUS['audio-drama'].slice();
+    var out = [];
+    if (s(ch.field)) out.push('콘텐츠 분야(' + s(ch.field) + ') 관련 내용의 정확성');
+    if (ch.verify) out.push('사실 검증 필수 채널: 공식 출처로 확인할 수 있는 내용인지');
+    out.push('대상 시청자(' + (audience(ch) || '일반 시청자') + ')에게 오해를 줄 표현이 없는지');
+    return out;
+  }
+  // 채널 제작 규칙 (고정 문구 포함). 종합·검증 질문에서 규칙을 잃지 않게 그대로 붙임
+  function rulesBlock(ch) {
+    if (!ch) return [];
+    var info = [s(ch.name) || '새 채널', formatLabel(ch), s(ch.length).replace(/\s*\(.*\)$/, ''), audience(ch)].filter(Boolean).join(' · ');
+    var forbidden = quoteList(ch.forbidden) ? ['- 쓰지 말 표현: ' + quoteList(ch.forbidden)] : [];
+    var lines = ['- 채널: ' + info]
+      .concat(labeled('대본 구성', ch.structure))
+      .concat(labeled('촬영 방법', ch.shooting))
+      .concat(MEDIA[ch.media] ? ['- 이미지·영상: ' + MEDIA[ch.media].rule] : [])
+      .concat(quoteList(ch.mustInclude) ? ['- 반드시 넣을 문구: ' + quoteList(ch.mustInclude)] : [])
+      .concat(forbidden)
+      .concat(customLines(ch));
+    if (s(ch.lastLine)) lines.push('- 대본의 마지막 줄 고정 문구: ' + s(ch.lastLine));
+    lines.push('- 대본이나 답변을 새로 쓰거나 고칠 때도 위 규칙과 고정 문구를 표기 그대로 지켜 줘.');
+    return ['[채널 제작 규칙]'].concat(lines);
+  }
+
+  // o: { mode, question, topic, answers: [{ name, text }], extra }
+  function buildSynthPrompt(ch, o) {
+    o = o || {};
+    var m = synthMode(o.mode) || SYNTH_MODES[0];
+    var ans = (o.answers || []).filter(function (a) { return a && s(a.text); });
+    if (!ans.length) return '';
+    var names = ans.map(function (a) { return s(a.name); }).join(', ');
+    var head = ['너는 여러 AI의 답변을 비교·검토하는 꼼꼼한 편집자야.',
+      '아래는 같은 질문에 대한 AI 답변 ' + ans.length + '개(' + names + ')야. 요청 방식: ' + m.title];
+    if (s(o.topic)) head.push('주제: ' + s(o.topic));
+    var blocks = [head, ['[원래 질문]', s(o.question) || '(질문 없음)'], rulesBlock(ch)];
+    ans.forEach(function (a, i) { blocks.push(['[답변 ' + (i + 1) + ': ' + s(a.name) + ']', s(a.text)]); });
+    blocks.push(['[요청]'].concat(m.lines));
+    var focus = checkFocus(ch);
+    if (focus.length) blocks.push(['[이 채널에서 특히 살펴볼 점]'].concat(focus.map(function (f) { return '- ' + f; })));
+    blocks.push(['[반드시 지킬 것]',
+      '- 각 답변의 장점과 단점을 분석해 줘.',
+      '- 서로 다른 주장과 수치는 어느 답변의 것인지 구분해서 적어 줘.',
+      '- 답변에 없는 근거나 정보를 임의로 추가하지 마.',
+      '- 확인되지 않은 내용은 \'확인 필요\'로 표시해 줘.',
+      ch ? '- 위 [채널 제작 규칙]을 그대로 유지해 줘.' : '- 원래 질문의 조건을 그대로 유지해 줘.',
+      '- 여러 AI가 같은 내용을 답했다고 해서 사실로 확정하지 마.',
+      '- ' + NO_FAKE_VERIFY]);
+    if (s(o.extra)) blocks.push(['[추가 요청]', s(o.extra)]);
+    return join(blocks);
+  }
+
+  // o: { label, text, question, extra }
+  function buildCheckPrompt(ch, o) {
+    o = o || {};
+    if (!s(o.text)) return '';
+    var fiction = isFiction(ch);
+    var blocks = [];
+    if (fiction) {
+      blocks.push(['너는 오디오 드라마 원고를 검토하는 편집자야.',
+        '이 작품은 허구의 이야기이므로 이야기 내용 자체를 사실 여부로 판단하지 말고, 설정이 처음부터 끝까지 일관된지 검토해 줘.']);
+    } else {
+      blocks.push(['너는 꼼꼼한 사실 확인(팩트체크) 담당자야. 아래 내용의 사실관계를 검토해 줘.']);
+    }
+    blocks.push(['[검토할 내용: ' + (s(o.label) || '직접 입력한 내용') + ']', s(o.text)]);
+    if (s(o.question) && s(o.question) !== s(o.text)) blocks.push(['[원래 질문 (참고)]', s(o.question)]);
+    blocks.push(rulesBlock(ch));
+    if (fiction) {
+      blocks.push(['[검토할 항목]'].concat(checkFocus(ch).map(function (f, i) { return (i + 1) + '. ' + f; })).concat([
+        (checkFocus(ch).length + 1) + '. 실제 기관·제도·숫자처럼 현실 정보가 나오면 그 부분만 따로 표시해 줘.']));
+      blocks.push(['[답변 방식]',
+        '- 문제가 있는 부분마다 위치(장면·대사), 무엇이 맞지 않는지, 고칠 방법을 적어 줘.',
+        '- 마지막에 \'수정이 필요한 내용\' 목록을 정리해 줘.']);
+    } else {
+      blocks.push(['[확인할 항목]',
+        '1. 사실관계 확인', '2. 최신 정보인지 확인 (기준 시점 표시)', '3. 숫자와 금액 확인', '4. 날짜와 신청 기간 확인',
+        '5. 법률과 정부 정책 내용 확인', '6. 공식 출처 확인 (기관명·자료 제목·발표 날짜·URL)', '7. 과장되거나 잘못된 표현 확인',
+        '8. 확정된 정보와 예정(발표 예정·추진 중) 정보 구분', '9. 확인되지 않은 정보 구분', '10. 수정이 필요한 내용 정리']);
+      var focus = checkFocus(ch);
+      if (focus.length) blocks.push(['[이 채널에서 특히 확인할 것]'].concat(focus.map(function (f) { return '- ' + f; })));
+      blocks.push(['[답변 방식]',
+        '- 주장(문장)마다 판단을 \'사실\', \'확인 필요\', \'확인 불가\', \'수정 필요\' 중 하나로 적고, 이유와 근거 출처를 함께 적어 줘.',
+        '- 최신 정보를 직접 확인할 수 없으면 추측하지 말고 \'확인 불가\'라고 표시해 줘.',
+        '- 출처나 URL을 지어내지 마. 확실하지 않은 출처는 \'출처 확인 필요\'라고 적어 줘.',
+        '- 확인되지 않은 정보는 따로 모아 줘.',
+        '- 마지막에 \'수정이 필요한 내용\' 목록과 고친 문장을 정리해 줘.',
+        '- 이 검토만으로 \'검증 완료\'라고 단정하지 마. 최종 확인은 사용자가 공식 자료로 직접 해.']);
+    }
+    if (s(o.extra)) blocks.push(['[추가 요청]', s(o.extra)]);
+    return join(blocks);
+  }
+
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   window.ATS_CH = {
@@ -419,6 +542,11 @@
     STEPS: STEPS.map(function (x) { return { id: x.id, task: x.task, no: x.no, title: x.title }; }),
     stepById: function (id) { var x = stepById(id); return x ? { id: x.id, task: x.task, no: x.no, title: x.title } : null; },
     buildProjectPrompt: buildProjectPrompt,
+    SYNTH_MODES: SYNTH_MODES.map(function (m) { return { id: m.id, title: m.title }; }),
+    buildSynthPrompt: buildSynthPrompt,
+    buildCheckPrompt: buildCheckPrompt,
+    checkFocus: checkFocus,
+    isFiction: isFiction,
     taskList: taskList,
     ruleChips: ruleChips,
     formatLabel: formatLabel
