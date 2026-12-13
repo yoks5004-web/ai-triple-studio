@@ -4542,7 +4542,7 @@
     var chg = p.fmt ? CHX.formatChange(ci.ch, p.fmt) : null, fiction = CHX.isFiction(ci.ch);
     var hint = $('#fmHint');
     if (!chg || !chg.changed) hint.textContent = '포멧을 바꾸지 않으면 그대로 진행하면 돼요.';
-    else if (!chg.content) hint.textContent = '✅ 구성·표기만 바뀌었어요. 자료 조사·답변 비교·' + (fiction ? '최종 검토' : '사실 검증') + '를 다시 할 필요 없어요.';
+    else if (!chg.content) hint.textContent = '✅ 구성·표기만 바뀌었어요. 자료 조사·답변 비교·' + (fiction ? '최종 검토' : '사실 검증') + '을 다시 할 필요 없어요.';
     else hint.textContent = '⚠️ 영상 유형이나 길이가 바뀌었어요. 같은 내용을 형식만 바꿔 쓰면 다시 할 필요 없어요. 길이가 늘어 ' + (fiction ? '새 장면·설정이 생기면 그 부분만 최종 검토' : '새 사실·수치가 들어가면 그 부분만 사실 검증') + '를 한 번 더 받으세요.';
     hint.className = 'hint small' + (chg && chg.content ? ' fmt-warn' : '');
     if (fmtEditFor !== p.id + '|' + fmtSig(p) + '|' + chFormats(ci).length) { fillFmtPicker(p, ci); fmtEditFor = p.id + '|' + fmtSig(p) + '|' + chFormats(ci).length; }
