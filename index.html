@@ -41,24 +41,15 @@
 
     <!-- ⓪ 홈 -->
     <section id="tab-home" class="tab-panel active" aria-labelledby="nav-home">
-      <section class="card quick" aria-labelledby="quickTitle">
-        <h2 id="quickTitle">⚡ 빠른 질문</h2>
-        <p class="quick-desc">질문 하나를 Claude·ChatGPT·Gemini에 보내고 답변을 비교해요.</p>
-        <div class="quick-grid">
-          <button id="quickAsk" type="button" class="qb main">✍️ 질문 쓰고 세 AI에 묻기</button>
-          <button type="button" class="qb" data-open="claude">Claude ↗</button>
-          <button type="button" class="qb" data-open="chatgpt">ChatGPT ↗</button>
-          <button type="button" class="qb" data-open="gemini">Gemini ↗</button>
-        </div>
-      </section>
+      <div class="sec-title">
+        <h2>🎬 콘텐츠 제작 채널</h2>
+      </div>
+      <div id="channelGrid" class="ch-grid"></div>
+      <button id="archivedNote" type="button" class="link-btn archived-note hidden">보관된 채널 보기</button>
 
-      <section id="resumeCard" class="card resume hidden" aria-label="작성 중인 작업">
-        <span class="resume-ico" aria-hidden="true">✍️</span>
-        <div class="resume-text">
-          <b>작성 중인 작업 이어하기</b>
-          <span id="resumeInfo"></span>
-        </div>
-        <button id="resumeBtn" type="button" class="btn sm">이어서</button>
+      <section id="resumeCard" class="card resume-list hidden" aria-labelledby="resumeTitle">
+        <h2 id="resumeTitle">✍️ 제작 중인 작업 이어하기</h2>
+        <ul id="resumeList" class="recent-list"></ul>
       </section>
 
       <div class="sec-title">
@@ -67,25 +58,22 @@
       </div>
       <section id="projHome" class="card recent">
         <ul id="projRecent" class="recent-list"></ul>
-        <p id="projEmpty" class="empty small">아직 프로젝트가 없어요. 주제 하나를 프로젝트로 만들어 단계별로 작업해 보세요.</p>
+        <p id="projEmpty" class="empty small">아직 프로젝트가 없어요. 채널을 골라 주제를 제작해 보세요.</p>
         <div class="row">
-          <button id="projNewHome" type="button" class="btn sm primary">＋ 새 프로젝트</button>
+          <button id="projNewHome" type="button" class="btn sm">＋ 새 프로젝트</button>
           <button id="promptsHome" type="button" class="btn sm">🧩 내 프롬프트</button>
         </div>
       </section>
 
       <div class="sec-title">
-        <h2>🎬 콘텐츠 제작 메뉴</h2>
-        <button id="openManage" type="button" class="link-btn">⚙️ 채널 관리</button>
-      </div>
-      <div id="channelGrid" class="ch-grid"></div>
-      <button id="archivedNote" type="button" class="link-btn archived-note hidden">보관된 채널 보기</button>
-
-      <div class="sec-title">
-        <h2>🗂️ 최근 저장</h2>
-        <button id="recentAll" type="button" class="link-btn">전체 보기 ›</button>
+        <h2>🗂️ 저장함 · 채널 관리</h2>
       </div>
       <section class="card recent">
+        <div class="row">
+          <button id="recentAll" type="button" class="btn">🗂️ 저장함</button>
+          <button id="openManage" type="button" class="btn">⚙️ 채널 관리</button>
+        </div>
+        <p class="field-label">최근 저장</p>
         <ul id="recentList" class="recent-list"></ul>
         <p id="recentEmpty" class="empty small">아직 저장한 작업이 없어요.</p>
       </section>
@@ -114,22 +102,22 @@
         </button>
         <div id="guideBody" class="hidden guide">
           <ol class="steps guide-steps">
-            <li><b>채널 선택</b> — 홈의 콘텐츠 제작 메뉴에서 채널을 고르세요.</li>
-            <li><b>주제 등록</b> — 채널 화면의 주제 목록에 만들 주제를 넣으세요.</li>
-            <li><b>프로젝트 만들기</b> — 주제 옆 ‘📁 프로젝트’ 또는 홈의 ‘＋ 새 프로젝트’.</li>
-            <li><b>맞춤 질문 생성</b> — 프로젝트 단계마다 ‘🧩 질문 만들기’로 채널 규칙이 담긴 질문을 만들어요.</li>
-            <li><b>AI 답변 수집</b> — ‘AI 열기’로 Claude·ChatGPT·Gemini에 붙여넣고, 받은 답변을 비교 탭에 붙여넣으세요.</li>
-            <li><b>답변 종합</b> — 비교 탭 ‘🧩 답변 종합’에서 종합 요청 질문을 만들어 AI에 보내고 결과를 저장해요.</li>
-            <li><b>사실 검증</b> — ‘✅ 사실 검증’으로 검증 요청을 보내고, 출처는 ‘📚 출처 관리’에서 직접 확인해요.</li>
-            <li><b>최종 대본 제작</b> — 프로젝트 ⑤단계에서 최종 대본 요청 질문을 만들어 AI에 보내고, 받은 대본을 붙여넣어 저장해요.</li>
-            <li><b>대본 복사 또는 다운로드</b> — 전체·부분 복사나 TXT 파일로 받아 영상 제작에 써요.</li>
-            <li><b>실제 제작 후 완료 처리</b> — 영상을 다 만든 뒤 채널 화면 주제 목록에서 직접 ‘✅ 제작 완료’를 눌러요.</li>
+            <li><b>채널 선택</b> — 홈에서 채널을 누르세요.</li>
+            <li><b>주제 등록</b> — ‘💡 새로운 주제 10개 추천’으로 고르거나 주제 목록에 직접 넣으세요.</li>
+            <li><b>프로젝트 만들기</b> — ‘⏭️ 다음 주제 제작’을 누르면 목록 순서대로 프로젝트가 열려요.</li>
+            <li><b>맞춤 질문 생성</b> — 단계마다 채널 규칙이 담긴 질문이 자동으로 준비돼요.</li>
+            <li><b>AI 답변 수집</b> — ‘질문 복사하고 AI 열기’ → 받은 답변을 바로 아래 칸에 붙여넣기.</li>
+            <li><b>답변 종합</b> — 비교가 필요한 단계에서만 답변 아래 비교란에서 해요.</li>
+            <li><b>사실 검증</b> — 검증이 필요한 채널은 검증 단계에서 검증 요청을 보내고 출처는 직접 확인해요.</li>
+            <li><b>최종 대본 제작</b> — 마지막 단계에서 질문을 AI에 보내고 받은 대본을 붙여넣어요.</li>
+            <li><b>대본 복사 또는 다운로드</b> — ‘📋 전체 복사’나 ‘⬇️ TXT’로 가져가요.</li>
+            <li><b>실제 제작 후 완료 처리</b> — ‘✅ 제작 완료’를 누르면 채널의 주제도 제작 완료가 돼요.</li>
           </ol>
           <dl class="install-list">
             <dt>🤖 앱이 하는 일</dt>
             <dd>채널 규칙을 담은 질문 만들기, 질문 복사 후 AI 열기, 답변·종합·검증·출처·대본 보관, 자동 저장과 이전 버전 보관, 글자 수·예상 낭독 시간(참고용) 표시, 복사·TXT·백업 파일 만들기</dd>
             <dt>🙋 내가 직접 하는 일</dt>
-            <dd>AI 사이트에 질문 붙여넣기와 답변 복사, 사실·출처를 공식 자료로 확인하기(‘출처 확인 완료’ 표시), 최종 대본 확정, 실제 영상 제작, 주제의 ‘제작 완료’ 누르기. 앱은 AI에 자동으로 묻거나 인터넷을 조사하지 않아요.</dd>
+            <dd>AI 사이트에 질문 붙여넣기와 답변 복사, 사실·출처를 공식 자료로 확인하기(‘출처 확인 완료’ 표시), 최종 대본 확정과 ‘✅ 제작 완료’ 누르기. 앱은 AI에 자동으로 묻거나 인터넷을 조사하지 않아요.</dd>
             <dt>💸 비용</dt>
             <dd>AI 트리플 스튜디오는 무료예요. 별도 API·서버를 쓰지 않아 앱 자체 비용이 없어요. Claude·ChatGPT·Gemini의 이용 요금과 사용 한도는 각 서비스 정책을 따라요.</dd>
             <dt>📱 저장 위치</dt>
@@ -145,17 +133,55 @@
       <section id="chHero" class="card ch-hero">
         <div class="ch-hero-top">
           <span id="chEmoji" class="ch-hero-emoji" aria-hidden="true"></span>
-          <button id="chSettings" type="button" class="btn sm">⚙️ 채널 설정</button>
+          <h2 id="chName">채널</h2>
         </div>
         <div id="chArchived" class="status-box warn hidden">
           <span>📦 보관된 채널이에요. 홈 화면에는 보이지 않아요.</span>
           <button id="chUnarchive" type="button" class="btn sm">복원</button>
         </div>
-        <h2 id="chName">채널</h2>
-        <p id="chDesc" class="hint"></p>
-        <h3 id="chRulesTitle" class="sr-only">제작 방향</h3>
-        <ul id="chRules" class="rule-chips" aria-labelledby="chRulesTitle"></ul>
         <p id="chWarn" class="verify-warn hidden"></p>
+        <button id="recoOpen" type="button" class="btn primary block reco-open">💡 새로운 주제 10개 추천</button>
+      </section>
+      <section id="recoCard" class="card reco-card hidden" aria-labelledby="recoTitle">
+        <div class="card-head">
+          <h2 id="recoTitle">💡 새로운 주제 10개 추천</h2>
+          <button id="recoClose" type="button" class="btn sm ghost">접기</button>
+        </div>
+        <p id="recoNow" class="flow-now-inline" aria-live="polite"></p>
+        <p id="recoMeta" class="hint small"></p>
+        <details class="flow-opt">
+          <summary>질문 보기·고치기 <span id="recoQCount" class="counter">0자</span></summary>
+          <label for="recoQ" class="sr-only">추천 요청 질문</label>
+          <textarea id="recoQ" class="cp-preview" rows="8"></textarea>
+          <button id="recoRebuild" type="button" class="btn sm">↻ 기존 주제로 질문 다시 만들기</button>
+        </details>
+        <div class="row wrap rv-open reco-ai">
+          <button type="button" class="btn ai-chatgpt" data-reco-open="chatgpt">📋 질문 복사하고 ChatGPT 열기</button>
+          <button type="button" class="btn ai-claude" data-reco-open="claude">📋 질문 복사하고 Claude 열기</button>
+          <button type="button" class="btn ai-gemini" data-reco-open="gemini">📋 질문 복사하고 Gemini 열기</button>
+        </div>
+        <label for="recoAns" class="field-label">AI 답변 붙여넣기 (자동 저장)</label>
+        <textarea id="recoAns" class="cp-small" rows="5" placeholder="AI가 추천한 주제 목록을 붙여넣으세요."></textarea>
+        <div class="row wrap">
+          <button id="recoPaste" type="button" class="btn sm">붙여넣기</button>
+          <span id="recoSaved" class="hint small"></span>
+        </div>
+        <div id="recoPick" class="hidden">
+          <div class="card-head">
+            <p class="field-label">등록할 주제 고르기 <span id="recoPickCount" class="counter"></span></p>
+          </div>
+          <div class="row wrap">
+            <button id="recoAll" type="button" class="btn sm">전체 선택</button>
+            <button id="recoNone" type="button" class="btn sm ghost">선택 해제</button>
+          </div>
+          <div id="recoList" class="check-list bulk-list"></div>
+          <button id="recoAdd" type="button" class="btn primary block">➕ 선택한 주제 등록</button>
+          <p id="recoStatus" class="status-box hidden" role="status"></p>
+        </div>
+      </section>
+      <section id="chResume" class="card resume-list hidden" aria-label="이 채널의 제작 중인 작업 이어하기">
+        <h2 id="chResumeTitle">✍️ 제작 중인 작업 이어하기</h2>
+        <ul id="chResumeList" class="recent-list"></ul>
       </section>
       <section id="chProgress" class="card pg-card">
         <div class="card-head">
@@ -172,57 +198,69 @@
         </ul>
         <p class="pg-next"><span class="pg-next-label">다음 제작 주제</span><b id="pgNext"></b></p>
         <button id="nextTopic" type="button" class="btn primary block">⏭️ 다음 주제 제작</button>
-        <p class="hint small">다음 주제로 넘어가도 지금 주제는 자동으로 완료되지 않아요. 완료는 ‘✅ 제작 완료’를 눌러야만 표시돼요.</p>
-      </section>
-      <section id="chTaskCard" class="card">
-        <h2>무엇을 만들까요?</h2>
-        <div id="curTopic" class="cur-topic hidden">
-          <div class="cur-head">
-            <span class="cur-label">🎯 지금 만드는 주제</span>
-            <span id="curStatus" class="st-badge"></span>
-          </div>
-          <p id="curTitle" class="cur-title"></p>
-          <p id="curMemo" class="cur-memo hidden"></p>
-          <button id="curMake" type="button" class="btn primary block cur-make">🎬 대본 제작 시작</button>
-          <div class="row wrap cur-actions">
-            <button id="curStart" type="button" class="btn sm">▶ ‘제작 중’으로 표시</button>
-            <button id="curDone" type="button" class="btn sm success">✅ 제작 완료</button>
-            <button id="curUndo" type="button" class="btn sm">↩️ 완료 취소</button>
-            <button id="curEdit" type="button" class="btn sm">✏️ 수정·메모</button>
-            <button id="curProject" type="button" class="btn sm">📁 프로젝트로 작업</button>
-            <button id="curClear" type="button" class="btn sm ghost">선택 해제</button>
-          </div>
-        </div>
-        <label id="chTopicLabel" for="chTopic" class="field-label">주제 (선택)</label>
-        <input id="chTopic" type="text" class="text-input" maxlength="200" placeholder="예) 기초연금 / 에어프라이어 감자" autocomplete="off">
-        <p id="chTopicHint" class="hint small">작업을 고르면 채널 규칙이 담긴 기본 질문이 ‘질문’ 탭에 채워집니다. 주제를 비워 두면 질문에 [주제] 자리가 남아요.</p>
-        <div id="chTasks" class="task-list"></div>
       </section>
       <section id="topicCard" class="card">
         <div class="card-head">
           <h2>🗂️ 주제 목록</h2>
           <span id="topicCount" class="counter">0개</span>
         </div>
-        <p class="hint small tp-intro">이 채널에서 만들 주제를 모아 두세요. 주제를 누르면 위의 작업 메뉴에 들어가요. 채널마다 따로 저장돼요.</p>
-        <div class="topic-add">
-          <label for="topicInput" class="sr-only">새 주제</label>
-          <input id="topicInput" type="text" class="text-input" maxlength="200" placeholder="새 주제 입력" autocomplete="off" enterkeyhint="done">
-          <button id="topicAddBtn" type="button" class="btn primary">추가</button>
-        </div>
-        <div class="row">
-          <button id="topicBulkBtn" type="button" class="btn sm">📋 여러 개 붙여넣기</button>
-          <button id="topicDoneBtn" type="button" class="btn sm">✅ 기존 제작 주제 등록</button>
-        </div>
-        <div class="row">
-          <button id="topicAddStart" type="button" class="btn sm">▶ 등록하고 바로 제작 시작</button>
-          <button id="topicAddProject" type="button" class="btn sm">📁 등록하고 프로젝트 만들기</button>
-        </div>
         <label for="topicSearch" class="sr-only">주제 검색</label>
         <input id="topicSearch" type="search" class="tp-search" placeholder="🔍 주제·메모 검색" autocomplete="off">
-        <p id="topicSearchHint" class="hint small hidden">검색 중에는 순서를 바꿀 수 없어요. 검색어를 지우면 ▲▼를 쓸 수 있어요.</p>
+        <div class="topic-add">
+          <label for="topicInput" class="sr-only">새 주제</label>
+          <input id="topicInput" type="text" class="text-input" maxlength="200" placeholder="주제 직접 추가" autocomplete="off" enterkeyhint="done">
+          <button id="topicAddBtn" type="button" class="btn primary">추가</button>
+        </div>
+        <div class="row wrap">
+          <button id="topicAddStart" type="button" class="btn sm">▶ 추가하고 바로 제작</button>
+          <button id="topicBulkBtn" type="button" class="btn sm">📋 여러 주제 등록</button>
+        </div>
+        <details class="flow-opt">
+          <summary>더 보기</summary>
+          <div class="row wrap">
+            <button id="topicDoneBtn" type="button" class="btn sm">✅ 이미 만든 주제 등록</button>
+            <button id="topicAddProject" type="button" class="btn sm">📁 추가하고 프로젝트만 만들기</button>
+          </div>
+        </details>
+        <p id="topicSearchHint" class="hint small hidden">검색 중에는 순서를 바꿀 수 없어요.</p>
         <ol id="topicList" class="topic-list"></ol>
         <p id="topicEmpty" class="empty small"></p>
       </section>
+      <details id="chInfo" class="card ch-info">
+        <summary>📋 채널 정보 및 제작 규칙</summary>
+        <div class="row wrap">
+          <button id="chSettings" type="button" class="btn sm">⚙️ 채널 설정</button>
+        </div>
+        <p id="chDesc" class="hint"></p>
+        <h3 id="chRulesTitle" class="sr-only">제작 방향</h3>
+        <ul id="chRules" class="rule-chips" aria-labelledby="chRulesTitle"></ul>
+      </details>
+      <details id="chTools" class="card ch-tools">
+        <summary>🧰 주제 하나로 기본 질문 만들기 (빠른 질문)</summary>
+        <section id="chTaskCard">
+          <div id="curTopic" class="cur-topic hidden">
+            <div class="cur-head">
+              <span class="cur-label">🎯 고른 주제</span>
+              <span id="curStatus" class="st-badge"></span>
+            </div>
+            <p id="curTitle" class="cur-title"></p>
+            <p id="curMemo" class="cur-memo hidden"></p>
+            <button id="curMake" type="button" class="btn primary block cur-make">🎬 대본 제작 시작</button>
+            <div class="row wrap cur-actions">
+              <button id="curStart" type="button" class="btn sm">▶ ‘제작 중’으로 표시</button>
+              <button id="curDone" type="button" class="btn sm success">✅ 제작 완료</button>
+              <button id="curUndo" type="button" class="btn sm">↩️ 완료 취소</button>
+              <button id="curEdit" type="button" class="btn sm">✏️ 수정·메모</button>
+              <button id="curProject" type="button" class="btn sm">📁 프로젝트로 작업</button>
+              <button id="curClear" type="button" class="btn sm ghost">선택 해제</button>
+            </div>
+          </div>
+          <label id="chTopicLabel" for="chTopic" class="field-label">주제 (선택)</label>
+          <input id="chTopic" type="text" class="text-input" maxlength="200" placeholder="예) 기초연금 / 에어프라이어 감자" autocomplete="off">
+          <p id="chTopicHint" class="hint small">작업을 누르면 채널 규칙이 담긴 질문이 ‘질문’ 탭에 채워져요.</p>
+          <div id="chTasks" class="task-list"></div>
+        </section>
+      </details>
     </section>
 
     <!-- ⓪-2 채널 관리 -->
@@ -347,7 +385,7 @@
           <button id="pjUnarchive" type="button" class="btn sm">복원</button>
         </div>
         <ul id="pjRules" class="rule-chips"></ul>
-        <p class="hint small">단계를 옮기거나 저장해도 주제의 제작 완료 상태는 바뀌지 않아요. 완료는 채널 화면의 주제에서 직접 눌러 주세요. <button id="pjChannelOpen" type="button" class="link-btn inline">채널 화면 열기 ›</button></p>
+        <p class="hint small"><button id="pjChannelOpen" type="button" class="link-btn inline">채널 화면 열기 ›</button></p>
       </section>
       <section id="flowCard" class="card flow-card" aria-labelledby="flowTitle">
         <div id="flowChooser">
@@ -370,7 +408,6 @@
           <details class="flow-opt flow-prog">
             <summary>📊 진행 상황 <span id="flowProgSum" class="counter"></span></summary>
             <ul id="flowProgress" class="flow-progress"></ul>
-            <p id="flowDoneNote" class="hint small"></p>
           </details>
           <details class="flow-opt">
             <summary>🤖 이 프로젝트의 AI 역할</summary>
@@ -380,15 +417,14 @@
           <div id="flowFinalSlot" class="hidden"></div>
           <div id="flowFinBar" class="flow-finbar hidden">
             <div class="row wrap">
-              <button id="fbView" type="button" class="btn">👀 최종 대본 보기</button>
+              <button id="fbView" type="button" class="btn">👀 최종 대본 전체 보기</button>
               <button id="fbEdit" type="button" class="btn">✏️ 대본 수정</button>
             </div>
             <div class="fin-sticky" role="group" aria-label="최종 대본 가져가기">
               <button id="fbCopy" type="button" class="btn primary">📋 전체 복사</button>
               <button id="fbTxt" type="button" class="btn">⬇️ TXT</button>
-              <button id="fbWide" type="button" class="btn">👀 크게 보기</button>
             </div>
-            <button id="fbDone" type="button" class="btn success block">✅ 대본 제작 완료</button>
+            <button id="fbDone" type="button" class="btn success block">✅ 제작 완료</button>
             <p id="fbDoneNote" class="hint small"></p>
             <div class="row wrap">
               <button id="fbNext" type="button" class="btn">▶ 다음 주제 제작하기</button>
@@ -428,15 +464,20 @@
               <h3 id="fnTitle">🅰️ AI에 보낼 최종 대본 제작 질문</h3>
               <button id="fnAToggle" type="button" class="btn sm ghost fn-a-toggle">펼치기·접기</button>
             </div>
-            <p class="hint small">앱이 대본을 직접 쓰지 않아요. 고른 자료로 <b>요청 질문</b>을 만들면 원하는 AI에 붙여넣고, AI에게 받은 대본을 아래 ‘📜 최종 대본’ 칸에 붙여넣어 저장하세요.</p>
             <div id="fnFmtBox" class="fmt-box hidden">
               <p class="field-label">🎞️ 현재 영상 포멧</p>
               <p class="fmt-now"><b id="fnFmtName"></b> <span id="fnFmtSum" class="hint small"></span></p>
               <p id="fmHint" class="hint small"></p>
               <details id="fmEdit" class="fmt-edit">
-                <summary>포멧 확인·변경·새 포멧 추가</summary>
-                <label for="fmPick" class="field-label">포멧 고르기</label>
+                <summary class="fmt-btn">🎞️ 포멧 확인 및 변경</summary>
+                <label for="fmPick" class="field-label">포멧 고르기 (기본 포멧을 고르면 규칙을 불러와요)</label>
                 <select id="fmPick" class="text-input"></select>
+                <details class="flow-opt">
+                  <summary>🤖 AI 포멧 분석 결과로 새 포멧 만들기</summary>
+                  <label for="fmPasteText" class="field-label">AI가 분석한 영상 포멧을 붙여넣으세요</label>
+                  <textarea id="fmPasteText" class="cp-small" rows="4" maxlength="4000"></textarea>
+                  <button id="fmFromPaste" type="button" class="btn sm">붙여넣은 분석으로 채우기</button>
+                </details>
                 <label for="fmName" class="field-label">포멧 이름</label>
                 <input id="fmName" type="text" class="text-input" maxlength="40" placeholder="예) 1분 레시피 쇼츠">
                 <label for="fmType" class="field-label">영상 유형</label>
@@ -462,21 +503,23 @@
                 <label for="fmItems" class="field-label">최종 대본 구성 항목 (한 줄에 하나, 비우면 채널 기본 구성)</label>
                 <textarea id="fmItems" class="cp-small" rows="3" maxlength="3000"></textarea>
                 <label for="fmNote" class="field-label">이 포멧의 추가 규칙 (선택)</label>
-                <textarea id="fmNote" class="cp-small" rows="2" maxlength="2000" placeholder="예) 첫 장면에 완성 요리를 먼저 보여 주기"></textarea>
+                <textarea id="fmNote" class="cp-small" rows="3" maxlength="4000" placeholder="예) 첫 장면에 완성 요리를 먼저 보여 주기"></textarea>
                 <div class="fmt-actions">
                   <button id="fmApply" type="button" class="btn primary">이번 영상에만 적용</button>
                   <button id="fmSaveNew" type="button" class="btn">새 포멧으로 저장</button>
                   <button id="fmSaveDefault" type="button" class="btn">채널 기본 포멧으로 저장</button>
                   <button id="fmReset" type="button" class="btn ghost hidden">채널 기본 포멧으로 되돌리기</button>
                 </div>
-                <p class="hint small">포멧만 바꾸면 자료 조사·답변 비교·사실 검증은 다시 하지 않아도 돼요. 저장된 최종 대본은 바뀌지 않아요.</p>
+                <p class="hint small">포멧만 바꾸면 조사·비교·검증은 다시 하지 않아도 돼요. 저장된 대본은 그대로예요.</p>
               </details>
             </div>
-            <p class="field-label">질문에 넣을 자료</p>
-            <div id="fnSrc" class="check-list fn-src"></div>
-            <label for="fnExtra" class="field-label">추가 요청 (선택)</label>
-            <textarea id="fnExtra" class="cp-small" rows="2" maxlength="3000" placeholder="예) 마지막 장면을 더 따뜻하게"></textarea>
-            <button id="fnBuild" type="button" class="btn primary block">🎬 최종 대본 요청 질문 만들기</button>
+            <details id="fnSrcBox" class="flow-opt">
+              <summary>질문에 넣을 자료·추가 요청 (선택)</summary>
+              <div id="fnSrc" class="check-list fn-src"></div>
+              <label for="fnExtra" class="field-label">추가 요청 (선택)</label>
+              <textarea id="fnExtra" class="cp-small" rows="2" maxlength="3000" placeholder="예) 마지막 장면을 더 따뜻하게"></textarea>
+            </details>
+            <button id="fnBuild" type="button" class="btn block">↻ 최종 대본 요청 질문 다시 만들기</button>
             <p id="fnWarn" class="status-box warn hidden"></p>
             <div id="fnPreviewBox" class="hidden">
               <div class="card-head pj-final-head">
@@ -485,7 +528,6 @@
               </div>
               <p id="fnFmtLine" class="hint small fmt-line"></p>
               <textarea id="fnPrompt" class="cp-preview" rows="10"></textarea>
-              <p class="hint small">보낼 AI를 고르세요. 누르면 질문이 복사된 뒤 열려요.</p>
               <div class="row wrap rv-open">
                 <button type="button" class="btn sm" data-fn-open="claude">복사하고 Claude 열기 ↗</button>
                 <button type="button" class="btn sm" data-fn-open="chatgpt">복사하고 ChatGPT 열기 ↗</button>
@@ -509,6 +551,7 @@
                 <option value="7.5">아주 빠르게 (1초 7.5음절)</option>
               </select>
             </div>
+            <p class="hint small">앱이 대본을 직접 쓰지 않아요. AI에게 받은 대본을 아래 칸에 붙여넣으세요. 저장·복사·다운로드만으로는 ‘제작 완료’로 바뀌지 않아요.</p>
             <p id="pjFinalFmt" class="hint small" role="status"></p>
             <p id="fnGuard" class="status-box warn hidden" role="status"></p>
             <textarea id="pjFinal" class="pj-final" rows="10" placeholder="AI에서 받은 최종 대본을 붙여넣거나 직접 쓰세요. 자동으로 저장돼요."></textarea>
@@ -517,8 +560,8 @@
               <button id="pjFinalPaste" type="button" class="btn">붙여넣기</button>
               <button id="pjFinalKeep" type="button" class="btn">🕘 지금 버전 보관</button>
             </div>
-            <p class="field-label">복사 · 내보내기</p>
-            <div class="row wrap">
+            <p class="field-label fin-copy-row">복사 · 내보내기</p>
+            <div class="row wrap fin-copy-row">
               <button id="pjFinalCopy" type="button" class="btn primary">📋 완성 대본 전체 복사</button>
               <button id="pjFinalTxt" type="button" class="btn">⬇️ TXT 다운로드</button>
             </div>
@@ -530,10 +573,9 @@
               <button type="button" class="btn sm hidden" data-part="hashtags">📋 해시태그</button>
             </div>
             <p id="fnPartsNote" class="hint small hidden"></p>
-            <p class="hint small">✋ 최종 대본을 저장·복사·다운로드해도 주제의 ‘제작 완료’로 바뀌지 않아요. 영상을 실제로 만든 뒤 채널 화면의 주제 목록에서 직접 ‘✅ 제작 완료’를 누르세요.</p>
             <details id="fnVersions" class="fn-versions">
               <summary>🕘 이전 버전 <span id="fnVerCount" class="counter">0개</span></summary>
-              <p class="hint small">고치기 전·붙여넣기 전·복원 전의 대본을 자동으로 보관해요. 오래된 버전은 직접 지울 때까지 남아 있어요.</p>
+              <p class="hint small">고치기 전·붙여넣기 전·복원 전 대본을 자동으로 보관해요.</p>
               <ul id="fnVerList" class="rv-list"></ul>
               <p id="fnVerEmpty" class="empty small">아직 보관된 이전 버전이 없어요.</p>
             </details>

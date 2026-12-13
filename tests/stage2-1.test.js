@@ -61,8 +61,8 @@ async function createChannel(p, fields) {
 async function openChannelHash(p, id) { await p.evaluate(h => { location.hash = h; }, '#channel/' + id); await sleep(200); }
 async function promptFor(p, id, task, topic = '테스트주제') {
   await openChannelHash(p, id);
-  await p.fill('#chTopic', topic);
-  await p.click(`.task-btn[data-task="${task}"]`); await sleep(150);
+  await openTools(p); await p.fill('#chTopic', topic);
+  await openTools(p); await p.click(`.task-btn[data-task="${task}"]`); await sleep(150);
   return p.inputValue('#question');
 }
 async function importFile(p, file, opts = {}) {
@@ -71,6 +71,13 @@ async function importFile(p, file, opts = {}) {
 async function modalText(p) { return (await p.isVisible('#modal')) ? (await p.textContent('#modalTitle')) + ' ' + (await p.textContent('#modalBody')) : ''; }
 async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#modal'); i++) { await p.click('#modalActions button >> nth=-1'); await sleep(150); } }
 
+async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴·채널 정보·더 보기)을 사용자처럼 펼친 뒤 사용
+  if (!sel) sel = '#chTools';
+  for (let i = 0; i < 3; i++) {
+    const s = await p.evaluate(q => { const e = document.querySelector(q); if (!e) return ''; const ds = []; for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) if (!d.open) ds.unshift(d); if (e.tagName === 'DETAILS' && !e.open) ds.push(e); const d = ds[0]; if (!d || !d.id && !d.querySelector('summary')) return ''; if (!d.id) d.id = 'x-fold-' + Math.random().toString(36).slice(2, 8); return d.offsetParent !== null ? '#' + d.id + ' > summary' : ''; }, sel);
+    if (!s) return; await p.click(s); await p.waitForTimeout(80);
+  }
+}
 (async () => {
   const b = await chromium.launch();
 
@@ -197,7 +204,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
   // ===== 5. 채널 수정 → 기본 질문에 바로 반영, 기본 채널 수정·기본값 복원 =====
   {
     await openChannelHash(p, 'salary-lab');
-    await p.click('#chSettings'); await sleep(150);
+    await openTools(p, '#chSettings'); await p.click('#chSettings'); await sleep(150);
     rec('채널 화면 → 채널 설정 열기', (await activeTab(p)) === 'tab-chedit' && (await p.inputValue('#f-name')) === '월급연구소 경제사전');
     rec('기본 채널: 기본값으로 복원 버튼 표시', await p.isVisible('#chEditReset'));
     await setField(p, 'length', '약 45초');
@@ -210,7 +217,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
     await p.reload(); await sleep(250);
     const s1 = (await chs(p)).find(c => c.id === 'salary-lab');
     rec('수정한 기본 채널은 다시 열어도 기본값으로 되돌아가지 않음', s1.length === '약 45초' && s1.hashtagRule === '#경제 포함');
-    await openChannelHash(p, 'salary-lab'); await p.click('#chSettings'); await sleep(150);
+    await openChannelHash(p, 'salary-lab'); await openTools(p, '#chSettings'); await p.click('#chSettings'); await sleep(150);
     p.dialogs.length = 0;
     await p.click('#chEditReset'); await sleep(250);
     const s2 = (await chs(p)).find(c => c.id === 'salary-lab');
@@ -268,7 +275,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
     rec('저장 기록에 채널 이름도 함께 저장', savedItem.channel === 'senior-tips' && savedItem.channelName === '시니어 생활꿀팁');
     await goManage(p);
     rec('사용 중 채널 목록에는 삭제 버튼이 없음 (보관 우선)', (await p.$$('#manageList .mg-delete')).length === 0);
-    await openChannelHash(p, 'senior-tips'); await p.click('#chSettings'); await sleep(150);
+    await openChannelHash(p, 'senior-tips'); await openTools(p, '#chSettings'); await p.click('#chSettings'); await sleep(150);
     await p.click('#chEditDelete'); await sleep(150);
     const mt = await modalText(p);
     rec('설정 화면 삭제 → 보관 권유 창 (기록 보호 안내)', mt.includes('보관하면') && mt.includes('지워지지 않아요') && await p.isVisible('#delArchive') && await p.isVisible('#delConfirm'));
@@ -416,7 +423,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
     rec('전체 백업: 기록 + 채널 설정 포함', fullData.version === 2 && fullData.kind === 'full' && fullData.items.length >= 1 && fullData.channels.list.length >= 7 && fullData.channels.list.some(c => c.name === '테스트 채널 A'));
     rec('전체 백업 결과 표시 (화면에 남음)', (await p.textContent('#backupStatus')).includes('백업 파일을 내려받았습니다') && await p.isVisible('#backupStatus'));
     // 채널 하나만 백업
-    await openChannelHash(p, full.id); await p.click('#chSettings'); await sleep(150);
+    await openChannelHash(p, full.id); await openTools(p, '#chSettings'); await p.click('#chSettings'); await sleep(150);
     const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#chEditBackup')]);
     const onePath = OUT + '/s21-one.json'; await dl2.saveAs(onePath);
     const one = JSON.parse(fs.readFileSync(onePath, 'utf8'));

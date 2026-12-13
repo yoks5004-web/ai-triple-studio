@@ -117,7 +117,7 @@ async function addTopicStart(p, ch, title) {
       await p.click('#fbDone'); await sleep(250);
       const pj3 = await proj(p, pid), tp = (await topics(p, 'cooking-shorts')).find(t => t.title === '두부 계란 덮밥');
       rec('대본 제작 완료 처리 (최종 대본 저장 확인 후)', !!pj3.scriptDoneAt && (await p.textContent('#fbDone')).includes('완료됨'));
-      rec('대본 제작 완료·TXT로 영상 제작 완료가 자동으로 바뀌지 않음', tp.status !== 'done', tp.status);
+      rec('(2.1.1) 최종 대본 저장 후 사용자가 ‘제작 완료’를 누르면 채널 주제도 제작 완료', tp.status === 'done', tp.status);
       // 저장함: 완성 대본 바로 보기·복사
       await p.goto(BASE + '#saved'); await sleep(300);
       rec('저장함에 ‘📜 완성 대본’ 목록', await p.isVisible('#finalsCard') && (await p.textContent('#finalsList')).includes('두부 계란 덮밥'));
@@ -177,7 +177,7 @@ async function addTopicStart(p, ch, title) {
       rec('수정 요청 문구 자동 생성 (검토 결과 반영)', rv.includes('검증: 금액 확인 필요 (수정)') && rv.includes('다시 써 줘'));
       await pop.close();
       const tp = (await topics(p, 'senior-policy'))[0];
-      rec('검증·비교 저장으로 주제 제작 상태 자동 변경 없음', tp.status === 'todo', tp.status);
+      rec('검증·비교 저장으로 주제가 제작 완료로 바뀌지 않음 (2.1.1: 제작을 시작한 주제는 ‘제작 중’)', tp.status === 'doing', tp.status);
       rec('오류 없음 (2)', !p.errs.length, p.errs.join(' / ').slice(0, 200));
       await ctx.close();
     }

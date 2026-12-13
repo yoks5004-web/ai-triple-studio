@@ -746,10 +746,14 @@
   //  · 장면별 내레이션과 '내레이션 전체(통합본)'가 함께 있으면 한쪽만 셈 (두 번 세지 않음)
   //  · 숫자·영문은 읽는 소리 길이로 셈 (2025 → 이천이십오 5음절, ETF → 약 5음절)
   var READ_CPS = 5.5;
-  var META_HEAD = /출처|썸네일|근거|등장인물$|재료|제작\s*(주의|메모|참고)|촬영|영상\s*(지시|구성)|장면별\s*영상|참고\s*자료|확인\s*필요/;
+  // 소리 내어 읽지 않는 항목 (제목·썸네일·촬영 지시·장면 번호·화면 구성·재료·설명란·해시태그·출처·제작 메모·포멧 문구)
+  var META_HEAD = /출처|썸네일|근거|등장인물$|재료|계량|조리\s*순서|제작\s*(주의|메모|참고)|메모|촬영|영상\s*(지시|구성)|장면별\s*영상|화면\s*(구성|지시)|참고\s*자료|확인\s*필요|포멧|사건\s*전개|줄거리|기획|설명/;
+  var NOT_SPEAKER = /^(지문|촬영|영상|화면|장면|씬|컷|제목|자막|출처|효과음|음악|배경음|BGM|SE|SFX|포멧|쇼츠포멧|해시태그|설명란|메모|썸네일|재료|시간|장소|배경)$/i;
+  var FORMAT_LINE = /(^|\s)(쇼츠)?포멧\s*[:：]/;
+  var SCENE_NO = /^\s*(?:#{0,3}\s*)?(?:\[?\s*(?:장면|씬|scene|S#|컷|cut)\s*#?\s*\d+\s*\]?)\s*[.:：)\-–]?\s*/i;
   function cleanSpoken(t) {
     return String(t || '').split('\n').map(function (l) {
-      return l.replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]{0,40}\)/g, ' ').replace(/(^|\s)#[^\s#]+/g, ' ');
+      return l.replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]{0,40}\)/g, ' ').replace(/（[^）]{0,40}）/g, ' ').replace(/(^|\s)#[^\s#]+/g, ' ');
     }).join('\n');
   }
   function narrationParts(text) {
@@ -758,45 +762,72 @@
     lines.forEach(function (l) {
       var h = headingOf(l);
       if (h !== null) { var k = secKind(h); inNar = k === 'narration'; inOther = !!k && !inNar; return; }
-      var m = LINE_PREFIX.narration.exec(l);
-      if (inNar) { var t = m ? m[1] : l.trim(); if (t) sect.push(t); return; }
+      var m = LINE_PREFIX.narration.exec(l.replace(SCENE_NO, ''));
+      if (inNar) { if (FORMAT_LINE.test(l)) return; var t = m ? m[1] : l.replace(SCENE_NO, '').trim(); if (t && !/^\[[^\]]*\]$/.test(t)) sect.push(t); return; }
       if (m && !inOther) scene.push(m[1]);
     });
     return { scene: scene.join('\n'), section: sect.join('\n') };
   }
-  function spokenText(text, fiction) {
-    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
-    if (!fiction) {
+  // 오디오 드라마: 등장인물 대사와 내레이션만 (지문·효과음·장면 정보는 뺌)
+  function dramaSpoken(text) {
+    var out = [], inMeta = false;
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (l) {
+      var h = headingOf(l);
+      if (h !== null) { var k = secKind(h); inMeta = (!!k && k !== 'narration') || META_HEAD.test(h); return; }
+      if (inMeta) return;
+      var t = l.replace(SCENE_NO, '').trim().replace(/^[-*•]\s*/, '');
+      if (!t || /^\[[^\]]*\]$/.test(t) || /^\([^)]*\)$/.test(t) || FORMAT_LINE.test(t)) return;
+      var m = /^(?:\*\*)?([^:："\[\]()]{1,12}?)(?:\*\*)?\s*[:：]\s*(.+)$/.exec(t);
+      if (!m) return;
+      var who = m[1].trim();
+      if (NOT_SPEAKER.test(who)) return;
+      out.push(m[2]);
+    });
+    return out.join('\n');
+  }
+  // 소리 내어 읽는 부분 → { text, basis: narration(내레이션 표시) | dialogue(대사·내레이션) | guess(구분이 어려워 추정) }
+  function spokenPart(text, fiction) {
+    if (fiction) {
+      var d = dramaSpoken(text);
+      if (syllableCount(cleanSpoken(d))) return { text: cleanSpoken(d), basis: 'dialogue' };
+    } else {
       var np = narrationParts(text);
       if (np.scene || np.section) {
-        // 둘 다 있으면 하나만: 더 긴 쪽 (보통 같은 내용이라 차이가 거의 없음)
+        // 장면별 내레이션과 내레이션 통합본이 함께 있으면 한쪽만 셈 (두 번 세지 않음, 더 긴 쪽)
         var a = syllableCount(cleanSpoken(np.scene)), b = syllableCount(cleanSpoken(np.section));
-        return cleanSpoken(a >= b ? np.scene : np.section);
+        return { text: cleanSpoken(a >= b ? np.scene : np.section), basis: 'narration' };
       }
     }
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
     var keep = [], inMeta = false;
     lines.forEach(function (l) {
       var h = headingOf(l);
       if (h !== null) { var k = secKind(h); inMeta = k === 'title' || k === 'desc' || k === 'hashtags' || k === 'subtitles' || META_HEAD.test(h); return; }
       if (inMeta) return;
       var t = l.trim();
-      if (!t || /^\[[^\]]*\]$/.test(t) || /^(#[^\s#]+\s*)+$/.test(t) || LINE_PREFIX.subtitles.test(l)) return;
-      if (/^(?:\*\*)?(?:유튜브\s*|영상\s*|작품\s*)?제목(?:\*\*)?\s*[:：]/.test(t) || /^(?:\*\*)?(?:출처|촬영|영상|지문)(?:\*\*)?\s*[:：]/.test(t)) return;
-      t = t.replace(/^\[[^\]]*\]\s*/, '');
+      if (!t || /^\[[^\]]*\]$/.test(t) || /^\([^)]*\)$/.test(t) || /^(#[^\s#]+\s*)+$/.test(t) || LINE_PREFIX.subtitles.test(l) || FORMAT_LINE.test(t)) return;
+      if (/^(?:\*\*)?(?:유튜브\s*|영상\s*|작품\s*)?제목(?:\*\*)?\s*[:：]/.test(t) || /^(?:\*\*)?(?:출처|촬영|영상|지문|화면|썸네일|재료|설명란?|메모)(?:\*\*)?\s*[:：]/.test(t)) return;
+      t = t.replace(SCENE_NO, '').replace(/^\[[^\]]*\]\s*/, '');
+      if (!t) return;
       var m = /^[-*•]?\s*(?:\*\*)?([^:："]{1,12}?)(?:\*\*)?\s*[:：]\s*(.*)$/.exec(t);
       if (m) t = m[2];
       keep.push(t);
     });
-    return cleanSpoken(keep.join('\n'));
+    return { text: cleanSpoken(keep.join('\n')), basis: 'guess' };
   }
+  function spokenText(text, fiction) { return spokenPart(text, fiction).text; }
   // cps: 1초에 읽는 음절 수 (사용자 설정, 기본 5.5)
+  //  내레이션·대사가 표시되지 않아 구분이 어려우면 한 값이 아니라 범위(±20%)로 보여 줌 (uncertain)
+  function secLabel(sec) { return sec < 60 ? sec + '초' : Math.floor(sec / 60) + '분' + (sec % 60 ? ' ' + (sec % 60) + '초' : ''); }
   function readTime(text, fiction, cps) {
     var speed = typeof cps === 'number' && cps >= 2 && cps <= 12 ? cps : READ_CPS;
-    var spoken = spokenText(text, fiction);
-    var chars = syllableCount(spoken);
+    var sp = spokenPart(text, fiction);
+    var chars = syllableCount(sp.text);
     var sec = Math.round(chars / speed);
-    var label = sec < 60 ? '약 ' + sec + '초' : '약 ' + Math.floor(sec / 60) + '분' + (sec % 60 ? ' ' + (sec % 60) + '초' : '');
-    return { chars: chars, seconds: sec, label: label, cps: speed };
+    var uncertain = sp.basis === 'guess';
+    var lo = Math.round(sec * 0.8), hi = Math.round(sec * 1.2);
+    var label = uncertain && lo !== hi ? '약 ' + secLabel(lo) + '~' + secLabel(hi) : '약 ' + secLabel(sec);
+    return { chars: chars, seconds: sec, label: label, cps: speed, basis: sp.basis, uncertain: uncertain };
   }
 
   // ---------- 2.1: 제작 모드 · 단계 · AI 역할 · 기존 주제 목록 ----------
@@ -1052,6 +1083,77 @@
     return null;
   }
 
+  // ---------- 2.1.1: 기본 영상 포멧 (고르기만 하면 규칙을 불러옴) ----------
+  //  · 채널의 영상 유형·길이·마지막 줄 고정 문구·촬영 표기는 그대로 두고, 화면 연출 규칙만 '추가 규칙'으로 더함
+  //    (쇼츠포멧 : 3번 / [영상 · 정항공샷 90도] / 포멧 : 요리 같은 고정 문구가 바뀌지 않음)
+  var FORMAT_PRESETS = [
+    { id: 'pre-real', name: '실사 영상형', note: '- 화면: 실제 촬영 영상(사람·물건·장소)을 중심으로 구성\n- 장면마다 무엇을 촬영할지 짧게 적어 줘\n- 내레이션은 화면에 보이는 장면과 맞춰 줘' },
+    { id: 'pre-image', name: '이미지 모션형', note: '- 화면: 사진·그림 한 장씩에 확대·이동 같은 움직임을 줘서 이어 붙이는 방식\n- 장면마다 필요한 이미지 내용을 한 줄로 적어 줘 (이미지 파일은 만들지 말고 글로만)\n- 한 장면은 3~5초 정도로 나눠 줘' },
+    { id: 'pre-motion', name: '모션그래픽형', note: '- 화면: 글자·아이콘·도표가 움직이는 그래픽 중심\n- 숫자·비교·순서는 그래픽으로 보여 줄 수 있게 장면을 나눠 줘\n- 장면마다 화면에 띄울 핵심 글자를 짧게 적어 줘' },
+    { id: 'pre-char', name: '캐릭터 애니메이션형', note: '- 화면: 캐릭터가 등장해 설명하거나 연기하는 애니메이션\n- 장면마다 캐릭터의 동작·표정을 짧게 적어 줘\n- 캐릭터 대사와 내레이션을 구분해 줘' },
+    { id: 'pre-history', name: '역사 재현형', note: '- 화면: 그 시대의 인물·장소·사건을 재현한 장면 중심\n- 장면마다 시대·장소·인물을 짧게 적어 줘\n- 기록으로 확인된 사실과 추측(재현을 위한 상상)을 구분해 줘' },
+    { id: 'pre-cook', name: '요리형', note: '- 화면: 재료 → 손질 → 조리 → 완성 순서로 조리 과정을 보여 주는 구성\n- 재료와 정확한 계량, 단계별 조리 시간을 적어 줘\n- 채널의 촬영 표기 규칙이 있으면 그대로 지켜 줘' },
+    { id: 'pre-mix', name: '혼합형', note: '- 화면: 실사 영상·이미지·그래픽을 장면에 맞게 섞어서 구성\n- 장면마다 어떤 방식(실사/이미지/그래픽)으로 보여 줄지 적어 줘' }
+  ];
+  function formatPresets() { return clone(FORMAT_PRESETS); }
+  // 채널 기본 포멧 + 고른 기본 포멧의 연출 규칙 (고정 문구·길이·유형은 채널 값 그대로)
+  function presetFormat(ch, id) {
+    var pr = null; FORMAT_PRESETS.forEach(function (x) { if (x.id === id) pr = x; });
+    if (!pr) return null;
+    var f = channelFormat(ch);
+    f.id = pr.id; f.name = pr.name; f.note = pr.note;
+    return f;
+  }
+
+  // ---------- 2.1.1: 새로운 주제 10개 추천 ----------
+  //  groups: [{ name, items: [{ title, status }] , note }] (이 채널 → 함께 참고할 채널 순)
+  function buildRecoPrompt(ch, groups, n) {
+    n = n || 10;
+    if (!ch) return '';
+    var name = s(ch.name) || '채널';
+    var info = ['너는 유튜브 "' + name + '" 채널의 기획자야. 이 채널에서 아직 만들지 않은 새로운 ' + topicLabel(ch) + ' ' + n + '개를 추천해 줘.'];
+    var aud = audience(ch);
+    if (aud) info.push('주요 시청자: ' + aud);
+    if (s(ch.field)) info.push('콘텐츠 분야: ' + s(ch.field));
+    if (s(ch.purpose)) info.push('제작 목적: ' + s(ch.purpose));
+    var fl = formatLabel(ch); if (fl || s(ch.length)) info.push('영상: ' + [fl, s(ch.length).replace(/\s*\(.*\)$/, '')].filter(Boolean).join(' · '));
+    var blocks = [['[이번 요청 · 새로운 주제 ' + n + '개 추천]'].concat(info)];
+    var ex = existingTopicsBlock(groups, 600);
+    blocks.push(ex.length ? ex : ['[이미 만든·만들 예정인 주제 목록]', '- (등록된 주제 없음)', '', '[중복 방지 규칙]', '- ' + DUP_RULE]);
+    var rule = ['[추천 규칙]',
+      '- 위 목록의 주제와 같거나 의미상 비슷한 주제는 빼 줘. 제목이 달라도 소재·물건·사건·원래 용도·핵심 내용이 같으면 같은 주제로 봐.',
+      '- 추천하는 ' + n + '개끼리도 서로 겹치지 않게 해 줘.',
+      '- 사실 확인이 필요한 주제는 끝에 (확인 필요)를 붙여 줘.'];
+    if (ch.verify) rule.push('- 최신 정보가 필요한 주제는 실제로 확인할 수 없으면 확정된 것처럼 쓰지 마.');
+    blocks.push(rule);
+    blocks.push(['[답변 형식]', '- 꼭 아래 형식으로 한 줄에 하나씩, 번호를 붙여 ' + n + '줄만 써 줘.', '1. 주제 제목 | 기존 주제와 다른 점 한 줄', '2. 주제 제목 | 기존 주제와 다른 점 한 줄', '- 주제 제목에는 설명이나 따옴표·이모지를 넣지 마.']);
+    return join(blocks);
+  }
+  // AI 답변에서 추천 주제 제목만 뽑기 (번호·글머리표가 있는 줄 우선)
+  function parseRecoTopics(text) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var NUM = /^\s*(?:\(?\d{1,2}\s*[.)번]|[①-⑳]|[-*•▪◦●○■□✔✅]+)\s*/;
+    function title(l) {
+      var t = l.replace(NUM, '').trim();
+      var b = /\*\*(.+?)\*\*/.exec(t);
+      if (b) t = b[1];
+      t = t.split(/\s+[|｜]\s*|\s*[|｜]\s*|\s+[—–]\s+|\s+-\s+/)[0];
+      t = t.replace(/^\s*(?:주제|제목)\s*[:：]\s*/, '').replace(/^["“‘'「『]+|["”’'」』]+$/g, '').replace(/\s*\((?:확인 필요)\)\s*$/, function (m) { return ' (확인 필요)'; });
+      return t.replace(/\s+/g, ' ').trim().slice(0, 200);
+    }
+    var numbered = lines.filter(function (l) { return NUM.test(l) && l.replace(NUM, '').trim(); });
+    var src = numbered.length ? numbered : lines.filter(function (l) { var t = l.trim(); return t && t.length <= 80 && !/^\[|^#|[:：]$/.test(t); });
+    var out = [], seen = {};
+    src.forEach(function (l) {
+      var t = title(l);
+      if (!t || t.length < 2 || /^\[/.test(t)) return;
+      var k = t.toLowerCase().replace(/[\s.,!?·…~'"“”‘’`()\[\]{}<>:;\-_\/\\|+=*&^%$#@]+/g, '');
+      if (!k || seen[k]) return;
+      seen[k] = true; out.push(t);
+    });
+    return out.slice(0, 30);
+  }
+
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   window.ATS_CH = {
@@ -1083,6 +1185,11 @@
     finalFormatText: finalFormatText,
     parseScript: parseScript,
     readTime: readTime,
+    spokenText: spokenText,
+    formatPresets: formatPresets,
+    presetFormat: presetFormat,
+    buildRecoPrompt: buildRecoPrompt,
+    parseRecoTopics: parseRecoTopics,
     syllableCount: syllableCount,
     targetSeconds: targetSeconds,
     READ_CPS: READ_CPS,

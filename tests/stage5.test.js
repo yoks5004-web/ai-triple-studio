@@ -74,6 +74,13 @@ const FIX = {
 const STRUCT = ['## 유튜브 제목', '5분 감자전', '## 설명란', '감자 두 개로 만드는 바삭한 감자전', '## 해시태그', '#감자전 #요리 #쇼츠', '## 대본',
   '[영상 · 정항공샷 90도]', '자막: 감자를 갈아요', '내레이션: 감자 두 개를 곱게 갈아 주세요.', '[영상 · 정항공샷 90도]', '자막: 부쳐요', '내레이션: 팬에 앞뒤로 3분씩 부쳐요.', '포멧 : 요리'].join('\n');
 
+async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴·채널 정보·더 보기)을 사용자처럼 펼친 뒤 사용
+  if (!sel) sel = '#chTools';
+  for (let i = 0; i < 3; i++) {
+    const s = await p.evaluate(q => { const e = document.querySelector(q); if (!e) return ''; const ds = []; for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) if (!d.open) ds.unshift(d); if (e.tagName === 'DETAILS' && !e.open) ds.push(e); const d = ds[0]; if (!d || !d.id && !d.querySelector('summary')) return ''; if (!d.id) d.id = 'x-fold-' + Math.random().toString(36).slice(2, 8); return d.offsetParent !== null ? '#' + d.id + ' > summary' : ''; }, sel);
+    if (!s) return; await p.click(s); await p.waitForTimeout(80);
+  }
+}
 (async () => {
   const b = await chromium.launch();
   const ctx = await newCtx(b);
@@ -101,6 +108,7 @@ const STRUCT = ['## 유튜브 제목', '5분 감자전', '## 설명란', '감자
     await openProj(p, 'jcook1');
     await step(p, 'final');
     rec('⑤단계: 최종 대본 제작 요청 · 최종 대본 칸 표시', await p.isVisible('#fnBuild') && await p.isVisible('#pjFinal'));
+    await openTools(p, '#fnExtra'); // 2.1.1: 자료 고르기·추가 요청은 접어 둠
     const src = await p.$$eval('#fnSrc input', es => es.map(e => [e.value, e.checked, e.disabled]));
     const ids = src.map(x => x[0]);
     rec('질문에 넣을 자료 13가지 선택지 (추가 요청 포함)', ['rules', 'topic', 'plan', 'research', 'claude', 'chatgpt', 'gemini', 'synth', 'check', 'sources', 'draft', 'title'].every(x => ids.includes(x)) && await p.isVisible('#fnExtra'), ids.join(','));

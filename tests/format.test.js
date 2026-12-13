@@ -254,7 +254,7 @@ const SCRIPT2 = '## 유튜브 제목\n1분 두부 계란 덮밥\n## 대본\n자�
       rec('포멧 이름이 같아도 세부 설정이 바뀌면 이전 대본과 구분해 안내', gp.fmt.name === '같은이름' && gp.fmt.length === '약 70초' && ffTxt.includes('세부 설정') && ffTxt.includes('⚠️'), ffTxt.slice(0, 120));
       rec('포멧 변경 → 예전 포멧 대본의 ‘대본 제작 완료’ 표시 해제 · 대본은 그대로', !gp.scriptDoneAt && gp.steps.final.finalText === SCRIPT1);
       const prog = await g.$$eval('#flowProgress li', es => es.map(e => e.textContent).join('|'));
-      rec('새 포멧 대본이 없으면 진행 상황에서 최종 단계·대본 제작 완료가 ⬜', /⬜ ③ 최종 대본/.test(prog) && prog.includes('⬜ 대본 제작 완료'), prog);
+      rec('새 포멧 대본이 없으면 진행 상황에서 최종 단계·대본 제작 완료가 ⬜', /⬜ ③ 최종 대본/.test(prog) && prog.includes('⬜ 제작 완료'), prog);
       await g.click('#fbDone'); await sleep(400);
       gp = await proj(g, gid);
       rec('새 포멧 대본 없이 ‘대본 제작 완료’를 누르면 막고 안내', !gp.scriptDoneAt && /새 포멧 대본이 아직/.test(await g.textContent('#toast')) && gp.steps.final.finalText === SCRIPT1);
@@ -278,7 +278,7 @@ const SCRIPT2 = '## 유튜브 제목\n1분 두부 계란 덮밥\n## 대본\n자�
       const hp = await proj(g, hid);
       rec('채널 기본 포멧(이름 같음)이 바뀌면 다른 영상의 예전 대본도 구분 · 대본 그대로', (await g.textContent('#pjFinalFmt')).includes('세부 설정') && hp.steps.final.finalText === SCRIPT1);
       const hprog = await g.$$eval('#flowProgress li', es => es.map(e => e.textContent).join('|'));
-      rec('그 영상도 대본 제작 완료로 잘못 표시하지 않음', hprog.includes('⬜ 대본 제작 완료'), hprog);
+      rec('그 영상도 대본 제작 완료로 잘못 표시하지 않음', hprog.includes('⬜ 제작 완료'), hprog);
       await c5.close();
     }
     {

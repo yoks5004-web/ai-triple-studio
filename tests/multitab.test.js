@@ -32,6 +32,13 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
 const holdSave = p => p.evaluate(() => { window.__held = []; window.__st = window.setTimeout; window.setTimeout = (f, ms) => ms === 300 ? (window.__held.push(f), 0) : window.__st(f, ms); });
 const releaseSave = p => p.evaluate(() => { window.setTimeout = window.__st; (window.__held || []).forEach(f => f()); window.__held = []; });
 
+async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴·채널 정보·더 보기)을 사용자처럼 펼친 뒤 사용
+  if (!sel) sel = '#chTools';
+  for (let i = 0; i < 3; i++) {
+    const s = await p.evaluate(q => { const e = document.querySelector(q); if (!e) return ''; const ds = []; for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) if (!d.open) ds.unshift(d); if (e.tagName === 'DETAILS' && !e.open) ds.push(e); const d = ds[0]; if (!d || !d.id && !d.querySelector('summary')) return ''; if (!d.id) d.id = 'x-fold-' + Math.random().toString(36).slice(2, 8); return d.offsetParent !== null ? '#' + d.id + ' > summary' : ''; }, sel);
+    if (!s) return; await p.click(s); await p.waitForTimeout(80);
+  }
+}
 (async () => {
   const b = await chromium.launch();
 
@@ -168,7 +175,7 @@ const releaseSave = p => p.evaluate(() => { window.setTimeout = window.__st; (wi
     rec('AI 끄기가 다른 탭에도 반영', !(await B.isVisible('.open-btn.gemini')) && !(await B.isChecked('.ai-toggle.gemini input')));
     await A.click('.ai-toggle.gemini span');
     await A.goto(BASE + '#channel/senior-tips'); await sleep(150);
-    await A.click('.task-btn[data-task="idea"]'); await sleep(200);
+    await openTools(A); await A.click('.task-btn[data-task="idea"]'); await sleep(200);
     rec('템플릿 적용(확인 후)이 다른 탭에 반영 + 되돌리기 막대', (await q(B)).includes('시니어 생활꿀팁') && (await B.isVisible('#undoBar')));
     await B.click('#undoBtn'); await sleep(200);
     rec('다른 탭에서 되돌리기 → 두 탭 모두 이전 내용', (await q(B)) === '1.x 형식 작성 내용' && (await q(A)) === '1.x 형식 작성 내용' && !(await A.isVisible('#undoBar')));
@@ -209,7 +216,7 @@ const releaseSave = p => p.evaluate(() => { window.setTimeout = window.__st; (wi
     const r = await p.evaluate(async () => {
       const a = await fetch('tests/lib.js'); const c = await fetch('README.md'); const d = await fetch('tests/package.json');
       await new Promise(res => setTimeout(res, 300));
-      const keys = (await (await caches.open('ai-triple-studio-v12')).keys()).map(x => new URL(x.url).pathname);
+      const keys = (await (await caches.open('ai-triple-studio-v13')).keys()).map(x => new URL(x.url).pathname);
       return { status: [a.status, c.status, d.status], keys, controlled: !!navigator.serviceWorker.controller };
     });
     rec('테스트 파일은 서버에서 정상 응답(서비스 워커 통과)', r.controlled && r.status.every(s => s === 200), r.status.join(','));
