@@ -48,6 +48,8 @@ async function createProject(p, ch, topicIdx, custom) {
   await p.selectOption('#npChannel', ch); await sleep(50);
   if (custom !== undefined) { await p.selectOption('#npTopic', '__custom'); await p.fill('#npTopicText', custom); }
   else await p.selectOption('#npTopic', { index: topicIdx + 1 });
+  // 통합 개선 뒤: 기존 단계 화면을 그대로 검사하려고 ‘자유 진행(기존 방식)’으로 만듦 (사용자도 고를 수 있는 모드)
+  await p.selectOption('#npMode', 'free');
   await p.click('#npCreate'); await sleep(300);
   return (await projects(p)).sort((a, b) => b.createdAt - a.createdAt)[0].id;
 }

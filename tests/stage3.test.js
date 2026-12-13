@@ -48,6 +48,8 @@ async function createProject(p, { ch, topicIdx, custom, name }) {
   if (custom !== undefined) { await p.selectOption('#npTopic', '__custom'); await p.fill('#npTopicText', custom); }
   else if (topicIdx !== undefined) await p.selectOption('#npTopic', { index: topicIdx + 1 });
   if (name) await p.fill('#npName', name);
+  // 통합 개선 뒤: 기존 단계 화면을 그대로 검사하려고 ‘자유 진행(기존 방식)’으로 만듦 (사용자도 고를 수 있는 모드)
+  await p.selectOption('#npMode', 'free');
   await p.click('#npCreate'); await sleep(300);
   const l = await projects(p);
   return l.sort((a, b) => b.createdAt - a.createdAt)[0].id;
@@ -81,9 +83,9 @@ async function createProject(p, { ch, topicIdx, custom, name }) {
   {
     A = await createProject(p, { ch: 'cooking-shorts', topicIdx: 0 });
     const a = await proj(p, A);
-    rec('주제 목록에서 고른 주제로 새 프로젝트 생성 (이름 = 주제)', a && a.name === '두부 계란 덮밥' && a.channel === 'cooking-shorts' && a.topicTitle === '두부 계란 덮밥' && !!a.topicId && a.step === 'plan');
+    rec('주제 목록에서 고른 주제로 새 프로젝트 생성 (이름 = 채널 이름 · 주제)', a && a.name === '요리 쇼츠 · 두부 계란 덮밥' && a.channel === 'cooking-shorts' && a.topicTitle === '두부 계란 덮밥' && !!a.topicId && a.step === 'plan');
     rec('프로젝트에 채널 이름·제작 규칙·날짜 저장', a.channelName === '요리 쇼츠' && a.rules.includes('포멧 : 요리') && a.createdAt > 0 && a.updatedAt >= a.createdAt);
-    rec('프로젝트 화면 표시 (이름·채널·주제·단계 5개)', (await p.textContent('#pjName')) === '두부 계란 덮밥' && (await p.textContent('#pjChannel')).includes('요리 쇼츠') && (await p.textContent('#pjTopic')).includes('두부 계란 덮밥') && (await p.$$('#pjSteps .step-btn')).length === 5);
+    rec('프로젝트 화면 표시 (이름·채널·주제·단계 5개)', (await p.textContent('#pjName')) === '요리 쇼츠 · 두부 계란 덮밥' && (await p.textContent('#pjChannel')).includes('요리 쇼츠') && (await p.textContent('#pjTopic')).includes('두부 계란 덮밥') && (await p.$$('#pjSteps .step-btn')).length === 5);
     const recv = (await stored(p, KEY_REC)) || [];
     rec('프로젝트를 열면 빠른 질문 작성 내용은 복구함에 보관 (지워지지 않음)', JSON.stringify(recv).includes('빠른 질문 작성 중') && JSON.stringify(recv).includes('빠른 답변'));
     rec('프로젝트 단계는 빈 상태에서 시작', (await stored(p, KEY_DRAFT)).question === '' && (await stored(p, KEY_DRAFT)).project === A);

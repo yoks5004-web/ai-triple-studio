@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#4f46e5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Claude, ChatGPT, Gemini로 유튜브 콘텐츠를 기획하고 답변을 비교하는 무료 AI 작업실">
@@ -212,6 +212,10 @@
           <button id="topicBulkBtn" type="button" class="btn sm">📋 여러 개 붙여넣기</button>
           <button id="topicDoneBtn" type="button" class="btn sm">✅ 기존 제작 주제 등록</button>
         </div>
+        <div class="row">
+          <button id="topicAddStart" type="button" class="btn sm">▶ 등록하고 바로 제작 시작</button>
+          <button id="topicAddProject" type="button" class="btn sm">📁 등록하고 프로젝트 만들기</button>
+        </div>
         <label for="topicSearch" class="sr-only">주제 검색</label>
         <input id="topicSearch" type="search" class="tp-search" placeholder="🔍 주제·메모 검색" autocomplete="off">
         <p id="topicSearchHint" class="hint small hidden">검색 중에는 순서를 바꿀 수 없어요. 검색어를 지우면 ▲▼를 쓸 수 있어요.</p>
@@ -344,6 +348,44 @@
         <ul id="pjRules" class="rule-chips"></ul>
         <p class="hint small">단계를 옮기거나 저장해도 주제의 제작 완료 상태는 바뀌지 않아요. 완료는 채널 화면의 주제에서 직접 눌러 주세요. <button id="pjChannelOpen" type="button" class="link-btn inline">채널 화면 열기 ›</button></p>
       </section>
+      <section id="flowCard" class="card flow-card" aria-labelledby="flowTitle">
+        <div id="flowChooser">
+          <h2 id="flowTitle">🧭 제작 안내</h2>
+          <p id="flowChooseText" class="hint small"></p>
+          <div id="flowChooseBtns" class="flow-modes">
+            <button type="button" class="btn primary" data-flow-mode="simple">⚡ 간편 제작 <small>5단계 · AI 하나로 빠르게</small></button>
+            <button type="button" class="btn" data-flow-mode="precise">🔬 정밀 제작 <small>8단계 · 세 AI 비교·교차 검증</small></button>
+          </div>
+          <p id="flowFree" class="hint small hidden">🗂️ 자유 진행(기존 방식) 중이에요. 아래 단계 버튼으로 직접 골라 진행하세요. 안내를 받으려면
+            <button type="button" class="link-btn inline" data-flow-mode="simple">⚡ 간편 제작</button> 또는 <button type="button" class="link-btn inline" data-flow-mode="precise">🔬 정밀 제작</button>으로 바꾸세요.</p>
+        </div>
+        <div id="flowBody" class="hidden">
+          <div class="flow-head">
+            <span id="flowMode" class="flow-mode"></span>
+            <button id="flowModeBtn" type="button" class="btn sm">모드 바꾸기</button>
+          </div>
+          <p id="flowNow" class="flow-now" aria-live="polite"></p>
+          <nav id="flowStages" class="flow-stages" aria-label="제작 단계"></nav>
+          <details class="flow-opt flow-prog">
+            <summary>📊 진행 상황 <span id="flowProgSum" class="counter"></span></summary>
+            <ul id="flowProgress" class="flow-progress"></ul>
+            <p id="flowDoneNote" class="hint small"></p>
+          </details>
+          <details class="flow-opt">
+            <summary>🤖 이 프로젝트의 AI 역할</summary>
+            <div id="flowRoles" class="flow-roles"></div>
+          </details>
+          <div id="flowStage" class="flow-stage"></div>
+          <div id="flowFinalSlot" class="hidden"></div>
+          <div class="flow-nav">
+            <button id="flowPrev" type="button" class="btn">‹ 이전 단계</button>
+            <button id="flowTop" type="button" class="btn ghost">📁 현재 프로젝트</button>
+            <button id="flowNext" type="button" class="btn primary">저장하고 다음 단계 ›</button>
+          </div>
+          <button id="flowClassicBtn" type="button" class="link-btn">🔧 기존 단계 화면</button>
+        </div>
+      </section>
+      <div id="pjClassic">
       <nav id="pjSteps" class="step-nav" aria-label="작업 단계"></nav>
       <section class="card">
         <div class="card-head">
@@ -361,9 +403,10 @@
         </div>
         <p id="pjReviewInfo" class="hint small"></p>
         <p class="hint small">이 단계의 질문과 세 AI 답변은 자동으로 이 프로젝트에 저장돼요. 다른 단계·프로젝트의 답변과 섞이지 않아요.</p>
+        <div id="pjFinalHome">
         <div id="pjFinalBox" class="hidden">
           <section class="fin-sec" aria-labelledby="fnTitle">
-            <h3 id="fnTitle">🎬 최종 대본 제작 요청 만들기</h3>
+            <h3 id="fnTitle">🅰️ AI에 보낼 최종 대본 제작 질문</h3>
             <p class="hint small">앱이 대본을 직접 쓰지 않아요. 고른 자료로 <b>요청 질문</b>을 만들면 원하는 AI에 붙여넣고, AI에게 받은 대본을 아래 ‘📜 최종 대본’ 칸에 붙여넣어 저장하세요.</p>
             <p class="field-label">질문에 넣을 자료</p>
             <div id="fnSrc" class="check-list fn-src"></div>
@@ -388,10 +431,20 @@
           </section>
           <section class="fin-sec" aria-labelledby="pjFinalLabel">
             <div class="card-head pj-final-head">
-              <label id="pjFinalLabel" for="pjFinal" class="field-label">📜 최종 대본</label>
+              <label id="pjFinalLabel" for="pjFinal" class="field-label">🅱️ AI에서 받은 실제 최종 대본 📜</label>
               <span id="pjFinalCount" class="counter">0자</span>
             </div>
             <p id="pjFinalTime" class="hint small"></p>
+            <div class="speed-row">
+              <label for="fnSpeed" class="field-label">말하기 속도</label>
+              <select id="fnSpeed" class="text-input">
+                <option value="4.5">느리게 (1초 4.5음절)</option>
+                <option value="5.5">보통 (1초 5.5음절)</option>
+                <option value="6.5">빠르게 (1초 6.5음절)</option>
+                <option value="7.5">아주 빠르게 (1초 7.5음절)</option>
+              </select>
+            </div>
+            <p id="fnGuard" class="status-box warn hidden" role="status"></p>
             <textarea id="pjFinal" class="pj-final" rows="10" placeholder="AI에서 받은 최종 대본을 붙여넣거나 직접 쓰세요. 자동으로 저장돼요."></textarea>
             <p id="pjFinalStatus" class="status-box hidden" role="status" aria-live="polite"></p>
             <div class="row wrap">
@@ -419,6 +472,7 @@
               <p id="fnVerEmpty" class="empty small">아직 보관된 이전 버전이 없어요.</p>
             </details>
           </section>
+        </div>
         </div>
       </section>
       <section id="pjComposer" class="card">
@@ -455,6 +509,7 @@
           </div>
         </div>
       </section>
+      </div>
     </section>
 
     <!-- ⓪-6 내 프롬프트 -->
@@ -476,6 +531,14 @@
         <button id="undoClose" type="button" class="undo-x" aria-label="닫기">✕</button>
       </div>
       <button id="projBarAsk" type="button" class="proj-bar hidden">프로젝트</button>
+      <div class="flow-mini hidden" role="group" aria-label="단계 이동">
+        <span class="fm-now"></span>
+        <div class="fm-btns">
+          <button type="button" class="btn sm" data-fm="prev">‹ 이전</button>
+          <button type="button" class="btn sm" data-fm="home">📁 프로젝트</button>
+          <button type="button" class="btn sm primary" data-fm="next">저장·다음 ›</button>
+        </div>
+      </div>
       <p id="taskLabel" class="task-label hidden"></p>
       <div class="card">
         <div class="card-head">
@@ -536,6 +599,14 @@
     <!-- ② 비교 탭 -->
     <section id="tab-compare" class="tab-panel" aria-labelledby="nav-compare">
       <button id="projBarCmp" type="button" class="proj-bar hidden">프로젝트</button>
+      <div class="flow-mini hidden" role="group" aria-label="단계 이동">
+        <span class="fm-now"></span>
+        <div class="fm-btns">
+          <button type="button" class="btn sm" data-fm="prev">‹ 이전</button>
+          <button type="button" class="btn sm" data-fm="home">📁 프로젝트</button>
+          <button type="button" class="btn sm primary" data-fm="next">저장·다음 ›</button>
+        </div>
+      </div>
       <div id="rvNav" class="rv-nav" role="group" aria-label="비교 메뉴">
         <button type="button" class="rv-tab active" data-rv="compare" aria-pressed="true">⚖️ 답변 비교</button>
         <button type="button" class="rv-tab" data-rv="synth" aria-pressed="false">🧩 답변 종합</button>
@@ -658,6 +729,8 @@
           <p class="hint small">앱은 인터넷 자료를 조사하거나 검증하지 않아요. 검증 요청 질문을 만들어 AI에 보내고, 결과는 공식 자료로 직접 확인하세요.</p>
           <label class="field-label" for="ckTarget">검증할 내용</label>
           <select id="ckTarget" class="text-input"></select>
+          <p id="ckTargetInfo" class="hint small hidden" aria-live="polite"></p>
+          <button id="ckCopyTarget" type="button" class="btn sm">📋 검증 대상 본문만 복사</button>
           <textarea id="ckCustom" class="hidden" rows="5" placeholder="검증할 내용을 직접 입력하세요." aria-label="검증할 내용 직접 입력"></textarea>
           <label class="field-label" for="ckExtra">추가 요청 (선택)</label>
           <textarea id="ckExtra" class="cp-small" rows="2" maxlength="3000"></textarea>
