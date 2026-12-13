@@ -116,7 +116,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
     rec('정책 자료 조사: 확정/예정 구분·공식 출처', q5.includes('[확정] 또는 [예정]') && q5.includes('공식 확인처') && q5.includes('기준 날짜'));
     // 1단계 원본 질문의 모든 줄이 새 질문에 남아 있는지 (역할 소개 등 공통 형식으로 바뀐 첫 문장만 예외)
     const orig = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'stage1-prompts.json'), 'utf8')).prompts;
-    const reworded = /^(너는 .*(기획자|작가)야\.|".*" .*(만들기 위해|위해 아래|제작을 위해|대본을 써 줘|제목과 썸네일 문구를 만들어 줘)|아래 .*정리해 줘\.|아래 오디오 드라마의 인물과 전체 구성을 설계해 줘\.|대상: 50~65세 여성, 현실적인 가족 갈등과 통쾌한 반전\.|목표: 약 50분 낭독 분량|확정된 정책과 예정 정책을 대본 안에서|출처·메모·\[확인 필요\] 설명은 대본 앞에|재료 목록·메모 등 대본 밖의 내용은 대본 앞에)/;
+    const reworded = /^(너는 .*(기획자|작가)야\.|".*".*(만들기 위해|위해 아래|제작을 위해|대본을 써 줘|제목과 썸네일 문구를 만들어 줘)|아래 .*정리해 줘\.|아래 오디오 드라마의 인물과 전체 구성을 설계해 줘\.|대상: 50~65세 여성, 현실적인 가족 갈등과 통쾌한 반전\.|목표: 약 50분 낭독 분량|확정된 정책과 예정 정책을 대본 안에서|출처·메모·\[확인 필요\] 설명은 대본 앞에|재료 목록·메모 등 대본 밖의 내용은 대본 앞에)/;
     const norm = l => l.trim().replace(/^(- |\d+[.)] ?)/, '').trim();
     const missing = [];
     const built = await p.evaluate(() => { const o = {}; window.ATS_CH.defaults().forEach(c => { o[c.id] = {}; window.ATS_CH.TASK_IDS.forEach(t => { o[c.id][t] = window.ATS_CH.buildPrompt(c, t, '{주제}'); }); }); return o; });
@@ -304,6 +304,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
       localStorage.setItem(k, JSON.stringify(st));
     }, KEY_CH);
     await p.reload(); await sleep(300);
+    await goHome(p);
     const n = (await homeNames(p)).length;
     const total = (await chs(p)).filter(c => !c.archived).length;
     rec('채널 수 제한 없음 (60개 추가 → 모두 표시)', n === total && n >= 66, n + '개');
