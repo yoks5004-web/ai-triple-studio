@@ -37,6 +37,13 @@ const toast = p => p.textContent('#toast');
 const activeTab = p => p.$eval('.tab-panel.active', e => e.id);
 const vis = (p, sel) => p.isVisible(sel);
 
+async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴·채널 정보·더 보기)을 사용자처럼 펼친 뒤 사용
+  if (!sel) sel = '#chTools';
+  for (let i = 0; i < 3; i++) {
+    const s = await p.evaluate(q => { const e = document.querySelector(q); if (!e) return ''; const ds = []; for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) if (!d.open) ds.unshift(d); if (e.tagName === 'DETAILS' && !e.open) ds.push(e); const d = ds[0]; if (!d || !d.id && !d.querySelector('summary')) return ''; if (!d.id) d.id = 'x-fold-' + Math.random().toString(36).slice(2, 8); return d.offsetParent !== null ? '#' + d.id + ' > summary' : ''; }, sel);
+    if (!s) return; await p.click(s); await p.waitForTimeout(80);
+  }
+}
 (async () => {
   const b = await chromium.launch();
   let ctx = await newCtx(b);
@@ -56,23 +63,24 @@ const vis = (p, sel) => p.isVisible(sel);
   rec('저장 기록 없으면 최근 저장 안내', await vis(p, '#recentEmpty'));
   rec('“검증 완료” 문구 없음', !(await p.content()).includes('검증 완료'));
 
-  // ---- 빠른 질문 ----
-  await p.click('#quickAsk');
-  rec('빠른 질문 → 질문 탭 + 입력칸 포커스', (await activeTab(p)) === 'tab-ask' && (await p.evaluate(() => document.activeElement.id)) === 'question');
+  // ---- 빠른 질문 (2.1.1: 홈 빠른 질문 박스는 없앰 · 질문 탭과 기능·자료는 그대로) ----
+  rec('2.1.1 홈에는 빠른 질문 박스 없음', !(await p.$('#quickAsk')) && !(await p.$('#tab-home [data-open]')));
+  await p.click('#nav-ask');
+  rec('질문 탭 → 입력칸', (await activeTab(p)) === 'tab-ask' && await vis(p, '#question'));
   await p.fill('#question', '빠른 질문 테스트');
-  await p.click('#nav-home');
   for (const [k, url] of [['claude', 'https://claude.ai/'], ['chatgpt', 'https://chatgpt.com/'], ['gemini', 'https://gemini.google.com/']]) {
     await p.evaluate(() => navigator.clipboard.writeText('x'));
-    const [pop] = await Promise.all([ctx.waitForEvent('page'), p.click(`.qb[data-open="${k}"]`)]);
-    rec(`홈 ${k} 버튼 → 주소·질문 복사`, pop.url() === url && (await clip(p)) === '빠른 질문 테스트', pop.url());
+    const [pop] = await Promise.all([ctx.waitForEvent('page'), p.click(`#tab-ask .open-btn[data-open="${k}"]`)]);
+    rec(`질문 탭 ${k} 버튼 → 주소·질문 복사`, pop.url() === url && (await clip(p)) === '빠른 질문 테스트', pop.url());
     await pop.close();
   }
-  rec('이어하기 카드 표시', (await vis(p, '#resumeCard')) && (await p.textContent('#resumeInfo')).includes('빠른 질문 테스트'), await p.textContent('#resumeInfo'));
-  await p.click('#resumeBtn');
+  await p.click('#nav-home'); await p.waitForTimeout(200);
+  rec('이어하기 카드 표시', (await vis(p, '#resumeCard')) && (await p.textContent('#resumeList')).includes('빠른 질문 테스트'), await p.textContent('#resumeList'));
+  await p.click('#resumeQuick');
   rec('이어서(답변 없음) → 질문 탭', (await activeTab(p)) === 'tab-ask');
-  await p.click('#nav-ask'); await p.click('.ai-toggle.gemini span'); await p.click('#nav-home');
-  rec('Gemini 끄면 홈 Gemini 버튼도 숨김', !(await vis(p, '.qb[data-open="gemini"]')));
-  await p.click('#nav-ask'); await p.click('.ai-toggle.gemini span'); await p.click('#nav-home');
+  await p.click('.ai-toggle.gemini span');
+  rec('Gemini 끄면 질문 탭 Gemini 버튼도 숨김', !(await vis(p, '#tab-ask .open-btn[data-open="gemini"]')));
+  await p.click('.ai-toggle.gemini span'); await p.click('#nav-home');
 
   // ---- 채널 화면 / 뒤로 가기 ----
   await p.click('.ch-card[data-channel="senior-policy"]');
@@ -106,8 +114,8 @@ const vis = (p, sel) => p.isVisible(sel);
     for (const t of c.tasks) {
       await p3.goto(BASE + '#home'); await p3.waitForTimeout(100);
       await p3.click(`.ch-card[data-channel="${c.id}"]`);
-      await p3.fill('#chTopic', '테스트주제');
-      await p3.click(`.task-btn[data-task="${t}"]`);
+      await openTools(p3); await p3.fill('#chTopic', '테스트주제');
+      await openTools(p3); await p3.click(`.task-btn[data-task="${t}"]`);
       const q = await p3.inputValue('#question');
       const label = await p3.textContent('#taskLabel');
       if (!q.includes('테스트주제') || q.includes('{주제}') || q.length < 80 || !label) { okAll = false; bad.push(c.id + '/' + t); }
@@ -118,7 +126,7 @@ const vis = (p, sel) => p.isVisible(sel);
   await p3.close();
 
   const script = async (ch) => { const pg = await open(ctx); await pg.evaluate(() => localStorage.clear()); await pg.goto(BASE + '#channel/' + ch); await pg.waitForTimeout(150);
-    await pg.click('.task-btn[data-task="script"]'); const q = await pg.inputValue('#question'); await pg.close(); return q; };
+    await openTools(pg); await pg.click('.task-btn[data-task="script"]'); const q = await pg.inputValue('#question'); await pg.close(); return q; };
   let q = await script('salary-lab');
   rec('경제사전 대본: 20~30대·50~60초·마지막 줄 “쇼츠포멧 : 3번”', q.includes('20~30대 직장인') && q.includes('50~60초') && q.includes('쇼츠포멧 : 3번') && q.includes('대본은 위 고정 문구로 끝내') && q.includes('사실'));
   q = await script('cooking-shorts');
@@ -144,11 +152,11 @@ const vis = (p, sel) => p.isVisible(sel);
   await p4.fill('.answer-card[data-ai="claude"] textarea', '소중한 기존 답변');
   await p4.goto(BASE + '#channel/senior-tips'); await p4.waitForTimeout(150);
   p4.dialogAnswer = false;
-  await p4.click('.task-btn[data-task="idea"]');
+  await openTools(p4); await p4.click('.task-btn[data-task="idea"]');
   rec('작성 중이면 템플릿 적용 전 확인창', p4.dialogs.length === 1 && p4.dialogs[0].includes('되돌리기'), p4.dialogs[0] && p4.dialogs[0].split('\n')[0]);
   rec('확인창 “취소” → 기존 내용 그대로', (await p4.inputValue('#question')) === '소중한 기존 질문' && (await activeTab(p4)) === 'tab-channel');
   p4.dialogAnswer = true;
-  await p4.click('.task-btn[data-task="idea"]');
+  await openTools(p4); await p4.click('.task-btn[data-task="idea"]');
   rec('확인 → 템플릿 적용 + 답변 칸 비움', (await p4.inputValue('#question')).includes('시니어 생활꿀팁') && (await p4.inputValue('.answer-card[data-ai="claude"] textarea')) === '');
   rec('되돌리기 막대 표시', await vis(p4, '#undoBar'));
   await p4.reload(); await p4.waitForTimeout(200);
@@ -158,7 +166,7 @@ const vis = (p, sel) => p.isVisible(sel);
   rec('되돌리기 → 기존 질문·답변 복원', (await p4.inputValue('#question')) === '소중한 기존 질문' && (await p4.inputValue('.answer-card[data-ai="claude"] textarea')) === '소중한 기존 답변' && p4.dialogs.length === before);
   { const bar = await vis(p4, '#undoBar'), lab = await vis(p4, '#taskLabel'); rec('되돌린 뒤 막대 숨김·채널 표시 제거', !bar && !lab, 'bar=' + bar + ' label=' + lab + ' ' + (await p4.textContent('#taskLabel')) + ' tab=' + (await activeTab(p4))); }
   await p4.goto(BASE + '#channel/senior-tips'); await p4.waitForTimeout(150);
-  await p4.click('.task-btn[data-task="title"]');
+  await openTools(p4); await p4.click('.task-btn[data-task="title"]');
   await p4.fill('#question', '템플릿 후 내가 고친 질문');
   const b2 = p4.dialogs.length;
   await p4.click('#undoBtn'); await p4.waitForTimeout(100);
@@ -166,7 +174,7 @@ const vis = (p, sel) => p.isVisible(sel);
   await p4.click('#nav-compare'); await p4.click('#newSession');
   const p4d = p4.dialogs.length;
   await p4.goto(BASE + '#channel/history-shorts'); await p4.waitForTimeout(150);
-  await p4.click('.task-btn[data-task="idea"]');
+  await openTools(p4); await p4.click('.task-btn[data-task="idea"]');
   rec('작성 중 내용이 없으면 확인창·되돌리기 없이 바로 적용', p4.dialogs.length === p4d && !(await vis(p4, '#undoBar')));
   rec('질문 탭에 채널·작업 표시', (await p4.textContent('#taskLabel')).includes('역사 쇼츠') && (await p4.textContent('#taskLabel')).includes('역사 주제 아이디어'));
 
@@ -181,12 +189,12 @@ const vis = (p, sel) => p.isVisible(sel);
   await p4.click('#nav-saved');
   rec('저장함에 채널 표시', (await p4.textContent('.saved-item .saved-ch')).includes('역사 쇼츠'));
   await p4.click('#nav-home');
-  rec('홈 최근 저장에 표시', (await p4.textContent('.recent-item .r-meta')).includes('역사 쇼츠') && !(await vis(p4, '#recentEmpty')));
-  rec('이어하기에 채널 이름', (await p4.textContent('#resumeInfo')).startsWith('역사 쇼츠'));
-  await p4.click('#resumeBtn');
+  rec('홈 최근 저장에 표시', (await p4.textContent('#recentList .recent-item .r-meta')).includes('역사 쇼츠') && !(await vis(p4, '#recentEmpty')));
+  rec('이어하기에 채널 이름', (await p4.textContent('#resumeQuick .r-meta')).startsWith('역사 쇼츠'));
+  await p4.click('#resumeQuick');
   rec('이어서(답변 있음) → 비교 탭', (await activeTab(p4)) === 'tab-compare');
   await p4.click('#nav-compare'); await p4.click('#newSession');
-  await p4.click('#nav-home'); await p4.click('.recent-item');
+  await p4.click('#nav-home'); await p4.click('#recentList .recent-item');
   rec('최근 저장 누르면 불러오기', (await activeTab(p4)) === 'tab-compare' && (await p4.inputValue('.answer-card[data-ai="gemini"] textarea')) === '세종대왕 이야기' && (await p4.textContent('#taskLabel')).includes('역사 쇼츠'));
   await p4.click('#nav-saved');
   const [dl] = await Promise.all([p4.waitForEvent('download'), p4.click('#exportJson')]);
@@ -194,7 +202,7 @@ const vis = (p, sel) => p.isVisible(sel);
   rec('백업 파일에 채널 정보 포함', JSON.parse(fs.readFileSync(bp, 'utf8')).items[0].channel === 'history-shorts');
   await p4.click('#nav-compare'); await p4.click('#newSession');
   await p4.goto(BASE + '#channel/senior-tips'); await p4.waitForTimeout(150);
-  await p4.click('.task-btn[data-task="idea"]');
+  await openTools(p4); await p4.click('.task-btn[data-task="idea"]');
   await p4.fill('#question', ''); await p4.waitForTimeout(500);
   rec('질문·답변을 모두 지우면 채널 표시 해제', !(await vis(p4, '#taskLabel')) && (await p4.evaluate(() => JSON.parse(localStorage.getItem('ats.draft.v1')).channel)) === null);
   rec('콘솔·CSP 오류 없음(보호·저장 흐름)', p4.errs.length === 0, p4.errs.join('/'));
@@ -207,10 +215,10 @@ const vis = (p, sel) => p.isVisible(sel);
     { name: 'ats.prefs.v1', value: JSON.stringify({ theme: 'dark', prefill: false, enabled: { claude: true, chatgpt: true, gemini: false }, view: 'single', single: 'chatgpt' }) }
   ] }] } });
   const p5 = await open(ctx5);
-  rec('1.x 임시 저장 → 이어하기 표시', (await p5.textContent('#resumeInfo')).includes('예전 임시 질문'));
-  rec('1.x 저장 기록 → 최근 저장(빠른 질문)', (await p5.textContent('.recent-item')).includes('예전 질문') && (await p5.textContent('.recent-item .r-meta')).includes('빠른 질문'));
-  rec('1.x 설정 유지(다크·Gemini 끔)', (await p5.getAttribute('html', 'data-theme')) === 'dark' && !(await vis(p5, '.qb[data-open="gemini"]')));
-  await p5.click('.recent-item');
+  rec('1.x 임시 저장 → 이어하기 표시', (await p5.textContent('#resumeQuick')).includes('예전 임시 질문'));
+  rec('1.x 저장 기록 → 최근 저장(빠른 질문)', (await p5.textContent('#recentList .recent-item')).includes('예전 질문') && (await p5.textContent('#recentList .recent-item .r-meta')).includes('빠른 질문'));
+  rec('1.x 설정 유지(다크·Gemini 끔)', (await p5.getAttribute('html', 'data-theme')) === 'dark' && !(await p5.$eval('.ai-toggle.gemini input', e => e.checked)));
+  await p5.click('#recentList .recent-item');
   rec('1.x 기록 불러오기', (await p5.inputValue('#memo')) === '예전 메모' && !(await vis(p5, '#taskLabel')));
   await p5.click('#nav-saved');
   await p5.evaluate(() => { localStorage.removeItem('ats.saved.v1'); });
@@ -254,23 +262,23 @@ const vis = (p, sel) => p.isVisible(sel);
     const fp = await fc.newPage(); const fe = []; fp.on('pageerror', e => fe.push(e.message));
     await fp.goto(fileUrl('')); await fp.waitForTimeout(200);
     rec('file:// 열기: 홈·채널 동작, 설치 불가 안내', fe.length === 0 && (await fp.textContent('#installEnv')).includes('파일로 열어서') && (await fp.$$('.ch-card:not(.ch-add)')).length === 6);
-    await fp.click('.ch-card[data-channel="audio-drama"]'); await fp.click('.task-btn[data-task="script"]');
+    await fp.click('.ch-card[data-channel="audio-drama"]'); await openTools(fp); await fp.click('.task-btn[data-task="script"]');
     rec('file:// 템플릿 적용', (await fp.inputValue('#question')).includes('오디오 드라마'));
     await fc.close();
   }
 
-  // ---- 오프라인 (서비스 워커 v12) ----
+  // ---- 오프라인 (서비스 워커 v13) ----
   {
     const c = await newCtx(b);
     const pg = await open(c);
     await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForTimeout(400);
     const keys = await pg.evaluate(async () => (await caches.keys()));
-    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v12')).keys()).map(r => new URL(r.url).pathname));
-    rec('캐시 v12 + channels.js 포함', keys.includes('ai-triple-studio-v12') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
+    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v13')).keys()).map(r => new URL(r.url).pathname));
+    rec('캐시 v13 + channels.js 포함', keys.includes('ai-triple-studio-v13') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
     await c.setOffline(true);
     await pg.goto(BASE + '#channel/salary-lab'); await pg.waitForTimeout(300);
     rec('오프라인에서 채널 화면 열기', (await activeTab(pg)) === 'tab-channel');
-    await pg.click('.task-btn[data-task="script"]');
+    await openTools(pg); await pg.click('.task-btn[data-task="script"]');
     rec('오프라인에서 템플릿 적용', (await pg.inputValue('#question')).includes('쇼츠포멧 : 3번'));
     await c.setOffline(false);
     await c.close();
@@ -309,7 +317,7 @@ const vis = (p, sel) => p.isVisible(sel);
     await pg.screenshot({ path: `${OUT}/s1-${w}-channel.png` });
     await check('채널');
     await pg.screenshot({ path: `${OUT}/s1-${w}-channel-full.png`, fullPage: true });
-    await pg.click('.task-btn[data-task="script"]'); await pg.waitForTimeout(200);
+    await openTools(pg); await pg.click('.task-btn[data-task="script"]'); await pg.waitForTimeout(200);
     await check('질문(되돌리기)');
     await pg.screenshot({ path: `${OUT}/s1-${w}-ask.png` });
     rec(`화면 ${name}`, issues.length === 0, issues.concat(notes).join(' | ') || '이상 없음');

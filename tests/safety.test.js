@@ -101,6 +101,14 @@ rec('프로젝트 코드에서 주제 완료 처리 없음 (단계 이동·자�
   const mod = i > 0 && j > i ? app.slice(i, j) : '';
   return mod.length > 1000 && !/'done'|mutateTopics|setTopicStatus|\.status\s*=(?!=)/.test(mod);
 })());
+rec('2.1.1 주제 자동 완료는 ‘제작 완료’ 버튼(markScriptDone)에서만 · 대본 저장·단계 이동·복사·다운로드에서는 완료 처리 없음', (() => {
+  const app = read('js/app.js');
+  const calls = app.split('completeTopicByUser(').length - 1; // 정의 1 + 호출 1
+  const fnBody = (name) => { const i = app.indexOf('function ' + name + '('); if (i < 0) return null; const j = app.indexOf('\n  function ', i + 10); return app.slice(i, j); };
+  const mk = fnBody('markScriptDone');
+  const none = ['finSave', 'goStage', 'finTxt', 'showFinal', 'pushDraftToProject'].map(fnBody);
+  return calls === 2 && mk && mk.includes('completeTopicByUser(') && mk.includes('scriptFmtOk(') && none.every(x => x !== null && !/completeTopicByUser|'done'|setTopicStatus/.test(x));
+})());
 rec('외부 AI 사이트 자동 조작·자동 로그인 코드 없음', !/postMessage\(|\.contentWindow|document\.cookie|XMLHttpRequest|fetch\(['"]https?:/.test(read('js/app.js')));
 
 rec('종합·검증·출처는 별도 저장 키(ats.review.v1), 삭제 코드 없음', /KEY_REVIEW = 'ats\.review\.v1'/.test(read('js/app.js')) && !/removeItem\(KEY_REVIEW\)/.test(read('js/app.js')));
@@ -116,7 +124,7 @@ rec('종합·검증 질문 만들기는 앱이 직접 분석·조사하지 않�
 // ---- 5. 서비스 워커 캐시 ----
 const sw = read('sw.js');
 const pre = (sw.match(/var FILES = \[([\s\S]*?)\];/) || [])[1] || '';
-rec('서비스 워커 캐시 이름 v12', /var CACHE = 'ai-triple-studio-v12';/.test(sw));
+rec('서비스 워커 캐시 이름 v13', /var CACHE = 'ai-triple-studio-v13';/.test(sw));
 rec('미리 캐시 목록에 tests 폴더 없음', !pre.includes('tests'));
 const NO_CACHE = eval((sw.match(/var NO_CACHE = (\/.*\/);/) || [])[1]);
 rec('실행 중 캐시 제외 규칙: tests·README·package', ['/ai-triple-studio/tests/lib.js', '/ai-triple-studio/tests/.output/x.json', '/ai-triple-studio/README.md', '/ai-triple-studio/tests/package.json'].every(p => NO_CACHE.test(p))

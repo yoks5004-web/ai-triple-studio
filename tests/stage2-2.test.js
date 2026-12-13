@@ -39,12 +39,20 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
 async function openCh(p, id) { await p.click('#nav-home'); await sleep(100); await p.click(`#channelGrid [data-channel="${id}"]`); await sleep(200); }
 async function addTopic(p, title) { await p.fill('#topicInput', title); await p.click('#topicAddBtn'); await sleep(150); }
 async function bulk(p, text, done) {
+  if (done) await openTools(p, '#topicDoneBtn');
   await p.click(done ? '#topicDoneBtn' : '#topicBulkBtn'); await sleep(150);
   await p.fill('#bulkText', text);
   await p.click('#bulkNext'); await sleep(150);
 }
 const stat = async p => p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDone', 'pgLeft'].map(id => Number(document.getElementById(id).textContent)).concat([document.getElementById('pgRate').textContent, document.getElementById('pgFill').style.width]));
 
+async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴·채널 정보·더 보기)을 사용자처럼 펼친 뒤 사용
+  if (!sel) sel = '#chTools';
+  for (let i = 0; i < 3; i++) {
+    const s = await p.evaluate(q => { const e = document.querySelector(q); if (!e) return ''; const ds = []; for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) if (!d.open) ds.unshift(d); if (e.tagName === 'DETAILS' && !e.open) ds.push(e); const d = ds[0]; if (!d || !d.id && !d.querySelector('summary')) return ''; if (!d.id) d.id = 'x-fold-' + Math.random().toString(36).slice(2, 8); return d.offsetParent !== null ? '#' + d.id + ' > summary' : ''; }, sel);
+    if (!s) return; await p.click(s); await p.waitForTimeout(80);
+  }
+}
 (async () => {
   const b = await chromium.launch();
   const ctx = await newCtx(b);
@@ -61,7 +69,7 @@ const stat = async p => p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDon
     rec('기존 저장 기록·작성 중 내용·채널 설정 그대로', (await raw(p, KEY_SAVED)) === JSON.stringify(oldSaved) && (await stored(p, KEY_DRAFT)).question === '작성 중 질문' && (await raw(p, KEY_CH)) === chBefore);
     await openCh(p, 'cooking-shorts');
     const s = await stat(p);
-    rec('채널 화면: 진행 상황 0 · 빈 목록 안내 · 다음 주제 버튼 비활성', s.slice(0, 5).join() === '0,0,0,0,0' && s[5] === '완료율 0%' && (await p.isDisabled('#nextTopic')) && (await p.textContent('#topicEmpty')).includes('아직 주제가 없어요'), s.join('/'));
+    rec('채널 화면: 진행 상황 0 · 빈 목록 안내 · (2.1.1) 다음 주제 버튼은 주제 추천으로 안내', s.slice(0, 5).join() === '0,0,0,0,0' && s[5] === '완료율 0%' && (await p.textContent('#nextTopic')).includes('추천') && (await p.textContent('#topicEmpty')).includes('아직 주제가 없어요'), s.join('/'));
     rec('기존 작업 메뉴 4가지 유지', (await p.$$('#chTasks .task-btn')).length === 4);
   }
 
@@ -144,30 +152,31 @@ const stat = async p => p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDon
 
   // ===== 6. 상태 변경 · 완료 · 완료 취소 =====
   {
-    await p.click('#curStart'); await sleep(150);
+    await openTools(p); await p.click('#curStart'); await sleep(150);
     rec('▶ 제작 시작 → 제작 중', (await topics(p, 'cooking-shorts'))[2].status === 'doing' && (await stat(p))[2] === 1 && !(await p.isVisible('#curStart')));
-    await p.click('#curDone'); await sleep(150);
+    await openTools(p); await p.click('#curDone'); await sleep(150);
     rec('✅ 제작 완료 버튼을 눌러야 완료', (await topics(p, 'cooking-shorts'))[2].status === 'done' && (await stat(p))[3] === 3 && await p.isVisible('#curUndo') && !(await p.isVisible('#curDone')));
     rec('완료해도 다음 주제로 자동 이동하지 않음', (await p.textContent('#curTitle')) === '두부 계란 덮밥');
-    await p.click('#curUndo'); await sleep(150);
+    await openTools(p); await p.click('#curUndo'); await sleep(150);
     rec('↩️ 완료 취소 → 이전 상태(제작 중)로', (await topics(p, 'cooking-shorts'))[2].status === 'doing' && (await stat(p))[3] === 2);
-    await p.click('#curDone'); await sleep(150);
+    await openTools(p); await p.click('#curDone'); await sleep(150);
   }
 
-  // ===== 7. 다음 주제 제작 =====
+  // ===== 7. 다음 주제 제작 (2.1.1: 등록 순서대로 ‘제작 예정’ 주제를 골라 바로 제작 시작) =====
   {
-    // 목록: 0 감자(예정) 1 감자튀김(예정) 2 덮밥(완료, 지금) 3 주먹밥 4 팬케이크 5 볶음밥 6 떡볶이(완료) 7 국수(완료)
-    rec('다음 제작 주제 = 지금 주제 다음의 미완료 주제', (await p.textContent('#pgNext')) === '참치 마요 주먹밥');
-    await p.click('#nextTopic'); await sleep(200);
-    rec('다음 주제 제작 → 다음 미완료 주제를 고름', (await p.textContent('#curTitle')) === '참치 마요 주먹밥' && (await p.inputValue('#chTopic')) === '참치 마요 주먹밥');
-    await p.click('#nextTopic'); await sleep(200);
-    const tl = await topics(p, 'cooking-shorts');
-    rec('완료하지 않고 넘어가도 이전 주제는 자동 완료되지 않음', tl[3].status === 'todo' && (await p.textContent('#curTitle')) === '바나나 팬케이크' && (await toast(p)).includes('그대로예요'));
-    await p.click('#nextTopic'); await sleep(200);
-    await p.click('#nextTopic'); await sleep(200);
-    rec('끝까지 가면 처음부터 (완료한 주제는 건너뜀)', (await p.textContent('#curTitle')) === '에어프라이어 감자');
-    await p.click('#curClear'); await sleep(150);
+    // 목록: 0 감자(예정) 1 감자튀김(예정) 2 덮밥(완료) 3 주먹밥 4 팬케이크 5 볶음밥 6 떡볶이(완료) 7 국수(완료)
+    rec('다음 제작 주제 = 등록 순서상 첫 제작 예정 주제', (await p.textContent('#pgNext')) === '에어프라이어 감자');
+    await openTools(p); await p.click('#curClear'); await sleep(150);
     rec('선택 해제 → 지금 주제 없음, 상태는 그대로', !(await p.isVisible('#curTopic')) && (await p.inputValue('#chTopic')) === '' && (await topics(p, 'cooking-shorts'))[0].status === 'todo');
+    await p.click('#nextTopic'); await sleep(600);
+    let tl = await topics(p, 'cooking-shorts');
+    rec('다음 주제 제작 → 그 주제의 프로젝트가 열리고 ‘제작 중’', /#project\//.test(p.url()) && tl[0].status === 'doing' && (await p.textContent('#pjTopic')).includes('에어프라이어 감자'), p.url());
+    await openCh(p, 'cooking-shorts');
+    rec('다음 제작 주제는 그다음 제작 예정 주제 · 제작 중인 주제는 이어하기에', (await p.textContent('#pgNext')) === '에어프라이어 감자튀김' && (await p.textContent('#chResumeList')).includes('에어프라이어 감자'));
+    await p.click('#nextTopic'); await sleep(600);
+    await openCh(p, 'cooking-shorts');
+    tl = await topics(p, 'cooking-shorts');
+    rec('완료하지 않고 넘어가도 이전 주제는 자동 완료되지 않음', tl[0].status === 'doing' && tl[1].status === 'doing' && tl[2].status === 'done' && (await stat(p))[3] === 3);
   }
 
   // ===== 8. 수정 · 메모 · 상태 직접 변경 · 순서 · 검색 =====
@@ -257,7 +266,7 @@ const stat = async p => p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDon
     rec('같은 주제를 두 탭에서 고치면 확인창 → 취소하면 다른 탭 내용 유지', p.dialogs.some(d => d.includes('다른 탭에서 이 주제가 바뀌었어요')) && (await topics(p, 'cooking-shorts')).find(t => t.id === tid).title === '탭B가 고친 제목');
     await closeModal(p);
     await p2.click(`#topicList [data-topic="${tid}"] .tp-main`); await sleep(200);
-    await p2.click('#curDone'); await sleep(200);
+    await openTools(p2); await p2.click('#curDone'); await sleep(200);
     rec('다른 탭의 완료 처리도 진행 상황에 바로 반영', (await p.textContent(`#topicList [data-topic="${tid}"] .st-badge`)) === '제작 완료');
     // 다른 탭에서 지운 주제 고치기
     const bid = (await topics(p, 'cooking-shorts')).find(t => t.title === '탭B 주제').id;
@@ -291,7 +300,7 @@ const stat = async p => p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDon
     rec('전체 백업에 주제 목록·제작 상태 포함', !!cook && cook.some(t => t.status === 'done') && cook.some(t => t.memo) && data.topics.byCh['history-shorts'].length === 1 && data.items.length >= 2 && data.channels.list.length >= 6);
     rec('백업 결과 표시에 주제 개수', (await p.textContent('#backupStatus')).includes('주제 '));
     // 채널 백업에도 그 채널 주제
-    await openCh(p, 'cooking-shorts'); await p.click('#chSettings'); await sleep(150);
+    await openCh(p, 'cooking-shorts'); await openTools(p, '#chSettings'); await p.click('#chSettings'); await sleep(150);
     const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#chEditBackup')]);
     const onePath = path.join(OUT, 's22-one.json'); await dl2.saveAs(onePath);
     const one = JSON.parse(fs.readFileSync(onePath, 'utf8'));

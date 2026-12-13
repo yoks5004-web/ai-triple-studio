@@ -81,6 +81,13 @@ async function seedOld(p) {
   }, OLD);
 }
 
+async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴·채널 정보·더 보기)을 사용자처럼 펼친 뒤 사용
+  if (!sel) sel = '#chTools';
+  for (let i = 0; i < 3; i++) {
+    const s = await p.evaluate(q => { const e = document.querySelector(q); if (!e) return ''; const ds = []; for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) if (!d.open) ds.unshift(d); if (e.tagName === 'DETAILS' && !e.open) ds.push(e); const d = ds[0]; if (!d || !d.id && !d.querySelector('summary')) return ''; if (!d.id) d.id = 'x-fold-' + Math.random().toString(36).slice(2, 8); return d.offsetParent !== null ? '#' + d.id + ' > summary' : ''; }, sel);
+    if (!s) return; await p.click(s); await p.waitForTimeout(80);
+  }
+}
 (async () => {
   const b = await chromium.launch();
 
@@ -236,7 +243,7 @@ async function seedOld(p) {
     const prog = await p.$$eval('#flowProgress li', es => es.map(e => e.textContent));
     rec('진행 상황 = 실제 단계 (안 한 단계는 ⬜) + TXT 표시', prog.length === 10 && prog.some(t => t.startsWith('⬜') && t.includes('세 AI 자료 조사')) && prog.some(t => t.startsWith('✅') && t.includes('⑧ 최종 대본')) && prog.some(t => t.startsWith('✅') && t.includes('TXT')) && (await p.textContent('#flowProgSum')).trim() === '5/8 단계', prog.join('|'));
     const tp2 = (await topics(p, 'cooking-shorts')).find(t => t.title === '전자레인지 계란찜');
-    rec('최종 대본 저장·다운로드해도 주제 제작 상태 그대로 (완료 아님)', tp2.status !== 'done' && (await p.textContent('#flowDoneNote')).includes('직접'));
+    rec('최종 대본 저장·다운로드해도 주제 제작 상태 그대로 (완료 아님)', tp2.status !== 'done' && !(await proj(p, simplePid)).scriptDoneAt && (await p.textContent('#fbDone')).trim() === '✅ 제작 완료');
     await p.click('#flowPrev'); await sleep(400);
     rec('이전 단계로 돌아가기 (⑦ 제목 및 썸네일)', (await now(p)).includes('⑦'));
     await p.click('#flowTop'); await sleep(900);
@@ -248,7 +255,7 @@ async function seedOld(p) {
   {
     await p.goto(BASE + '#channel/history-shorts'); await sleep(300);
     await p.fill('#topicInput', '세종대왕의 한글 창제');
-    await p.click('#topicAddProject'); await sleep(400);
+    await openTools(p, '#topicAddProject'); await p.click('#topicAddProject'); await sleep(400);
     let mt = await modalText(p);
     rec('비슷한 기존 주제 → 기존·새 주제 비교 후 사용자가 결정', mt.includes('세종대왕 한글 창제') && mt.includes('세종대왕의 한글 창제') && mt.includes('제목 글자만'), mt.slice(0, 120));
     await p.click('#dupAddGo'); await sleep(400);
@@ -488,13 +495,13 @@ async function seedOld(p) {
   {
     const c4 = await newCtx(b, { serviceWorkers: 'allow' });
     const g = await open(c4);
-    // 예전 버전(v11) 캐시가 있는 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
+    // 예전 버전(v12) 캐시가 있는 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
     await g.evaluate(() => navigator.serviceWorker.ready); await sleep(300);
-    await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); const c = await caches.open('ai-triple-studio-v11'); await c.put('old-file', new Response('x')); });
+    await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); const c = await caches.open('ai-triple-studio-v12'); await c.put('old-file', new Response('x')); });
     await g.reload(); await sleep(300);
     await g.evaluate(() => navigator.serviceWorker.ready); await sleep(800);
     const keys = await g.evaluate(() => caches.keys());
-    rec('서비스 워커 v12 설치 · 예전 v11 캐시 삭제', keys.includes('ai-triple-studio-v12') && !keys.includes('ai-triple-studio-v11'), keys.join(','));
+    rec('서비스 워커 v13 설치 · 예전 v12 캐시 삭제', keys.includes('ai-triple-studio-v13') && !keys.includes('ai-triple-studio-v12'), keys.join(','));
     await seedOld(g); await g.reload(); await sleep(400);
     await c4.setOffline(true);
     await g.reload(); await sleep(600);

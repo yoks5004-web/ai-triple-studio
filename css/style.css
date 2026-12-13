@@ -1198,7 +1198,7 @@ textarea:focus, input:focus { scroll-margin-bottom: 30vh; }
 .flow-finbar .btn { white-space: normal; }
 .fin-sticky {
   position: sticky; bottom: calc(var(--nav-h) + var(--safe-b) + 8px); z-index: 5;
-  display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 6px; padding: 8px;
+  display: grid; grid-template-columns: 2fr 1fr; gap: 6px; padding: 8px;
   background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15);
 }
 .fin-sticky .btn { min-width: 0; padding-left: 6px; padding-right: 6px; white-space: normal; }
@@ -1227,3 +1227,28 @@ textarea:focus, input:focus { scroll-margin-bottom: 30vh; }
 .fmt-line { overflow-wrap: anywhere; margin: 4px 0; }
 :root[data-theme="dark"] .fmt-warn { color: #fbbf24; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fmt-warn { color: #fbbf24; } }
+
+/* 2.1.1 안정화: 홈·채널 재배치 · 주제 추천 · 최종 화면 */
+.ch-card .ch-prog { font-size: .76rem; font-weight: 700; color: var(--c, var(--primary)); }
+.card.resume-list h2 { margin: 0 0 8px; font-size: 1.02rem; }
+.resume-item .r-meta { overflow-wrap: anywhere; }
+.ch-hero-top { align-items: center; justify-content: flex-start; }
+.ch-hero-top h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; min-width: 0; }
+.reco-open { margin-top: 10px; min-height: 52px; font-size: 1.02rem; }
+.reco-card textarea { width: 100%; }
+.reco-ai { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.reco-ai .btn { white-space: normal; min-height: 48px; }
+@media (min-width: 600px) { .reco-ai { grid-template-columns: repeat(3, 1fr); } }
+.flow-now-inline { font-weight: 700; margin: 4px 0; overflow-wrap: anywhere; }
+details.card > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+details.card[open] > summary { margin-bottom: 8px; }
+.fmt-edit > summary.fmt-btn {
+  justify-content: center; min-height: 52px; border-radius: 12px; font-size: 1.02rem;
+  background: var(--primary); color: var(--primary-ink); padding: 8px 12px; list-style: none; text-align: center;
+}
+.fmt-edit > summary.fmt-btn::-webkit-details-marker { display: none; }
+.fmt-edit[open] > summary.fmt-btn { margin-bottom: 8px; }
+#flowFinalSlot .fin-copy-row { display: none; }
+.modal.modal-wide .modal-box { max-width: 960px; max-height: 94vh; }
+.view-text.view-wide { max-height: 68vh; font-size: 1rem; line-height: 1.7; }
+#fbDone:disabled { opacity: .55; }
