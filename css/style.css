@@ -1203,7 +1203,7 @@ textarea:focus, input:focus { scroll-margin-bottom: 30vh; }
 }
 .fin-sticky .btn { min-width: 0; padding-left: 6px; padding-right: 6px; white-space: normal; }
 /* 최종 대본이 있으면 🅰️ 요청 질문은 접어 둠 (눌러서 펼침) */
-#pjFinalBox.fin-has-script:not(.fin-open-a) > .fin-sec:first-child > :not(.card-head) { display: none; }
+#pjFinalBox.fin-has-script:not(.fin-open-a) > .fin-sec:first-child > :not(.card-head):not(.fmt-box) { display: none; }
 .fn-a-toggle { display: none; }
 #pjFinalBox.fin-has-script .fn-a-toggle { display: inline-flex; }
 .finals-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -1216,3 +1216,14 @@ textarea:focus, input:focus { scroll-margin-bottom: 30vh; }
 .flow-chip:not(.active) .fc-title { display: none; }
 .flow-chip.active .fc-title { white-space: normal; overflow: visible; text-overflow: clip; }
 @media (min-width: 700px) { .flow-chip:not(.active) .fc-title { display: inline; } .flow-chip .fc-title { white-space: normal; } }
+
+/* 2.1 영상 포맷 확인·변경 */
+.fmt-box { border: 1px solid var(--line, #d0d5dd); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
+.fmt-now { margin: 2px 0 4px; overflow-wrap: anywhere; }
+.fmt-edit > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.fmt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.fmt-actions .btn { flex: 1 1 140px; min-height: 44px; white-space: normal; }
+.fmt-warn { color: #b45309; }
+.fmt-line { overflow-wrap: anywhere; margin: 4px 0; }
+:root[data-theme="dark"] .fmt-warn { color: #fbbf24; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fmt-warn { color: #fbbf24; } }

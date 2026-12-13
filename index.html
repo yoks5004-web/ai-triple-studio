@@ -382,17 +382,17 @@
             <div class="row wrap">
               <button id="fbView" type="button" class="btn">👀 최종 대본 보기</button>
               <button id="fbEdit" type="button" class="btn">✏️ 대본 수정</button>
-              <button id="fbDone" type="button" class="btn success">✅ 대본 제작 완료</button>
-            </div>
-            <p id="fbDoneNote" class="hint small"></p>
-            <div class="row wrap">
-              <button id="fbNext" type="button" class="btn">▶ 다음 주제 제작하기</button>
-              <button id="fbChannel" type="button" class="btn ghost">‹ 채널 화면으로</button>
             </div>
             <div class="fin-sticky" role="group" aria-label="최종 대본 가져가기">
               <button id="fbCopy" type="button" class="btn primary">📋 전체 복사</button>
               <button id="fbTxt" type="button" class="btn">⬇️ TXT</button>
               <button id="fbWide" type="button" class="btn">👀 크게 보기</button>
+            </div>
+            <button id="fbDone" type="button" class="btn success block">✅ 대본 제작 완료</button>
+            <p id="fbDoneNote" class="hint small"></p>
+            <div class="row wrap">
+              <button id="fbNext" type="button" class="btn">▶ 다음 주제 제작하기</button>
+              <button id="fbChannel" type="button" class="btn ghost">‹ 채널 화면으로</button>
             </div>
           </div>
           <div class="flow-nav">
@@ -429,6 +429,49 @@
               <button id="fnAToggle" type="button" class="btn sm ghost fn-a-toggle">펼치기·접기</button>
             </div>
             <p class="hint small">앱이 대본을 직접 쓰지 않아요. 고른 자료로 <b>요청 질문</b>을 만들면 원하는 AI에 붙여넣고, AI에게 받은 대본을 아래 ‘📜 최종 대본’ 칸에 붙여넣어 저장하세요.</p>
+            <div id="fnFmtBox" class="fmt-box hidden">
+              <p class="field-label">🎞️ 현재 영상 포맷</p>
+              <p class="fmt-now"><b id="fnFmtName"></b> <span id="fnFmtSum" class="hint small"></span></p>
+              <p id="fmHint" class="hint small"></p>
+              <details id="fmEdit" class="fmt-edit">
+                <summary>포맷 확인·변경·새 포맷 추가</summary>
+                <label for="fmPick" class="field-label">포맷 고르기</label>
+                <select id="fmPick" class="text-input"></select>
+                <label for="fmName" class="field-label">포맷 이름</label>
+                <input id="fmName" type="text" class="text-input" maxlength="40" placeholder="예) 1분 레시피 쇼츠">
+                <label for="fmType" class="field-label">영상 유형</label>
+                <select id="fmType" class="text-input">
+                  <option value="">정하지 않음</option>
+                  <option value="shorts">쇼츠</option>
+                  <option value="long">롱폼</option>
+                  <option value="audio">오디오 드라마</option>
+                  <option value="other">기타</option>
+                </select>
+                <div id="fmTypeOtherWrap" class="hidden">
+                  <label for="fmTypeOther" class="field-label">기타 유형 이름</label>
+                  <input id="fmTypeOther" type="text" class="text-input" maxlength="40">
+                </div>
+                <label for="fmLength" class="field-label">영상 길이</label>
+                <input id="fmLength" type="text" class="text-input" maxlength="200" placeholder="예) 약 60초">
+                <label for="fmStructure" class="field-label">대본 구성</label>
+                <textarea id="fmStructure" class="cp-small" rows="2" maxlength="3000"></textarea>
+                <label for="fmShoot" class="field-label">촬영 표기·방법</label>
+                <textarea id="fmShoot" class="cp-small" rows="2" maxlength="3000"></textarea>
+                <label for="fmLast" class="field-label">대본 마지막 줄 고정 문구</label>
+                <input id="fmLast" type="text" class="text-input" maxlength="200">
+                <label for="fmItems" class="field-label">최종 대본 구성 항목 (한 줄에 하나, 비우면 채널 기본 구성)</label>
+                <textarea id="fmItems" class="cp-small" rows="3" maxlength="3000"></textarea>
+                <label for="fmNote" class="field-label">이 포맷의 추가 규칙 (선택)</label>
+                <textarea id="fmNote" class="cp-small" rows="2" maxlength="2000" placeholder="예) 첫 장면에 완성 요리를 먼저 보여 주기"></textarea>
+                <div class="fmt-actions">
+                  <button id="fmApply" type="button" class="btn primary">이번 영상에만 적용</button>
+                  <button id="fmSaveNew" type="button" class="btn">새 포맷으로 저장</button>
+                  <button id="fmSaveDefault" type="button" class="btn">채널 기본 포맷으로 저장</button>
+                  <button id="fmReset" type="button" class="btn ghost hidden">채널 기본 포맷으로 되돌리기</button>
+                </div>
+                <p class="hint small">포맷만 바꾸면 자료 조사·답변 비교·사실 검증은 다시 하지 않아도 돼요. 저장된 최종 대본은 바뀌지 않아요.</p>
+              </details>
+            </div>
             <p class="field-label">질문에 넣을 자료</p>
             <div id="fnSrc" class="check-list fn-src"></div>
             <label for="fnExtra" class="field-label">추가 요청 (선택)</label>
@@ -440,6 +483,7 @@
                 <label for="fnPrompt" class="field-label">요청 질문 미리보기 (고칠 수 있어요)</label>
                 <span id="fnPromptCount" class="counter">0자</span>
               </div>
+              <p id="fnFmtLine" class="hint small fmt-line"></p>
               <textarea id="fnPrompt" class="cp-preview" rows="10"></textarea>
               <p class="hint small">보낼 AI를 고르세요. 누르면 질문이 복사된 뒤 열려요.</p>
               <div class="row wrap rv-open">
@@ -465,6 +509,7 @@
                 <option value="7.5">아주 빠르게 (1초 7.5음절)</option>
               </select>
             </div>
+            <p id="pjFinalFmt" class="hint small" role="status"></p>
             <p id="fnGuard" class="status-box warn hidden" role="status"></p>
             <textarea id="pjFinal" class="pj-final" rows="10" placeholder="AI에서 받은 최종 대본을 붙여넣거나 직접 쓰세요. 자동으로 저장돼요."></textarea>
             <p id="pjFinalStatus" class="status-box hidden" role="status" aria-live="polite"></p>

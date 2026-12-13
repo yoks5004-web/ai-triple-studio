@@ -116,7 +116,7 @@ rec('종합·검증 질문 만들기는 앱이 직접 분석·조사하지 않�
 // ---- 5. 서비스 워커 캐시 ----
 const sw = read('sw.js');
 const pre = (sw.match(/var FILES = \[([\s\S]*?)\];/) || [])[1] || '';
-rec('서비스 워커 캐시 이름 v11', /var CACHE = 'ai-triple-studio-v11';/.test(sw));
+rec('서비스 워커 캐시 이름 v12', /var CACHE = 'ai-triple-studio-v12';/.test(sw));
 rec('미리 캐시 목록에 tests 폴더 없음', !pre.includes('tests'));
 const NO_CACHE = eval((sw.match(/var NO_CACHE = (\/.*\/);/) || [])[1]);
 rec('실행 중 캐시 제외 규칙: tests·README·package', ['/ai-triple-studio/tests/lib.js', '/ai-triple-studio/tests/.output/x.json', '/ai-triple-studio/README.md', '/ai-triple-studio/tests/package.json'].every(p => NO_CACHE.test(p))

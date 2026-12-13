@@ -59,11 +59,23 @@
     n.builtin = CHX.defaultById(c.builtin) ? c.builtin : '';
     n.createdAt = toTime(c.createdAt) || Date.now();
     n.updatedAt = toTime(c.updatedAt) || n.createdAt;
+    if (Array.isArray(c.formats) && c.formats.length) { var fs = c.formats.map(normFmt).filter(Boolean).slice(0, 50); if (fs.length) n.formats = fs; }
     n.tasks = {};
     TASK_IDS.forEach(function (id) {
       var t = c.tasks && c.tasks[id] && typeof c.tasks[id] === 'object' ? c.tasks[id] : {};
       n.tasks[id] = { title: clip(t.title, 60), sub: clip(t.sub, 80), label: clip(t.label, 20), icon: clip(t.icon, 8), note: clip(t.note, 3000) };
     });
+    return n;
+  }
+  // 영상 포맷 한 개 (채널에 저장한 포맷 · 프로젝트에 이번만 적용한 포맷)
+  function normFmt(f) {
+    if (!f || typeof f !== 'object') return null;
+    var n = { id: SAFE_ID.test(String(f.id || '')) ? String(f.id) : 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: clip(f.name, 40).replace(/\s+/g, ' ').trim() };
+    if (!n.name) return null;
+    CHX.FMT_FIELDS.forEach(function (k) { n[k] = clip(f[k], CH_MAX[k] || 3000); });
+    if (n.format && !CHX.FORMATS[n.format]) n.format = '';
+    n.note = clip(f.note, 2000);
+    n.at = toTime(f.at) || Date.now();
     return n;
   }
   // 설정 내용 비교용 (날짜·보관 상태·순서 제외)
@@ -3093,6 +3105,8 @@
     n.txtAt = toTime(p.txtAt);
     n.dupOther = p.dupOther === true;
     n.scriptDoneAt = toTime(p.scriptDoneAt);
+    var pf = normFmt(p.fmt); if (pf) n.fmt = pf; // 이번 영상에만 적용한 포맷 (없으면 채널 기본 포맷)
+    if (typeof p.finalFmt === 'string' && p.finalFmt.trim()) n.finalFmt = clip(p.finalFmt, 40); // 최종 대본을 저장할 때의 포맷 이름
     return n;
   }
   function normPrompt(u) {
@@ -4142,7 +4156,8 @@
   var KEY_SCRIPTS = 'ats.scripts.v1';
   var VER_REASON = {
     manual: '직접 보관', 'before-edit': '고치기 전 자동 보관', 'before-paste': '붙여넣기 전 자동 보관',
-    'before-restore': '복원 전 자동 보관', 'other-tab': '다른 탭에서 바뀐 내용 보관', 'project-deleted': '프로젝트 삭제 전 보관'
+    'before-restore': '복원 전 자동 보관', 'other-tab': '다른 탭에서 바뀐 내용 보관', 'project-deleted': '프로젝트 삭제 전 보관',
+    'before-format': '포맷 바꾸기 전 자동 보관'
   };
   function normVersion(x) {
     if (!x || typeof x !== 'object' || !SAFE_ID.test(String(x.id || '')) || !SAFE_ID.test(String(x.pid || ''))) return null;
@@ -4191,6 +4206,7 @@
     var ok = PJ.mutate(function (st) {
       var k = st.list.find(function (z) { return z.id === pid; }); if (!k) return false;
       k.steps.final.finalText = v; k.steps.final.updatedAt = Date.now(); k.updatedAt = Date.now();
+      if (v.trim()) k.finalFmt = projFmtName(k); // 이 대본을 만든 포맷 이름 (보기 화면에 표시)
     });
     if (ok) {
       fin.base = v; fin.dirty = false;
@@ -4453,7 +4469,9 @@
       items.push({ label: x[1] + (src.from ? ' (' + src.from + ')' : ''), text: src.text });
     });
     var topic = pick.indexOf('topic') >= 0 ? projTopic(p).title : '';
-    var text = CHX.buildFinalPrompt(ci.ch, { topic: topic, rules: pick.indexOf('rules') >= 0, items: items, extra: extra });
+    // 이번 영상 포맷을 바꿨으면 그 포맷으로 (채널 설정은 그대로). 안 바꿨으면 예전과 똑같은 질문
+    var fch = p.fmt ? CHX.applyFormat(ci.ch, p.fmt) : ci.ch;
+    var text = CHX.buildFinalPrompt(fch, { topic: topic, rules: pick.indexOf('rules') >= 0, items: items, extra: extra, format: p.fmt ? { name: p.fmt.name, note: p.fmt.note } : null });
     PJ.mutate(function (st) { var x = st.list.find(function (k) { return k.id === p.id; }); if (!x) return false; x.steps.final.fnPick = pick; x.steps.final.fnExtra = extra; });
     var warn = [];
     if (!topic) warn.push(projTopic(p).title ? '‘콘텐츠 주제’를 빼서 질문에 주제가 없어요.' : '이 프로젝트에 주제가 없어 질문에 주제가 들어가지 않았어요. 미리보기에 주제를 직접 적어 주세요.');
@@ -4462,6 +4480,8 @@
     $('#fnWarn').textContent = warn.length ? '⚠️ ' + warn.join(' ') : '';
     $('#fnWarn').classList.toggle('hidden', !warn.length);
     $('#fnPrompt').value = text; $('#fnPromptCount').textContent = countText(text);
+    fmtPromptSig = p.id + '|' + fmtSig(p);
+    renderFmtLine(p);
     $('#fnPreviewBox').classList.remove('hidden');
     try { $('#fnPreviewBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* 무시 */ }
     toast('🎬 요청 질문을 만들었어요. 확인·수정한 뒤 보낼 AI를 고르세요.');
@@ -4473,6 +4493,159 @@
   }); });
   $('#fnCopy').addEventListener('click', function () { var t = $('#fnPrompt').value; if (t.trim()) copyText(t).then(function (ok) { toast(ok ? '✅ 요청 질문을 복사했어요.' : '복사에 실패했어요.'); }); });
 
+  // ---- 영상 포맷 확인·변경 (2.1) ----
+  //  · 포맷을 바꾸지 않으면 예전과 똑같이 진행 (질문도 그대로)
+  //  · 이번 영상에만 적용: 프로젝트에만 저장 (채널 설정·다른 영상은 그대로)
+  //  · 채널 기본 포맷으로 저장: 확인 후 채널 설정을 바꾸고, 예전 기본 포맷은 포맷 목록에 보관
+  //  · 저장된 최종 대본은 바꾸지 않음. 포맷을 바꿀 때 지금 대본을 '이전 버전'에 보관
+  var fmtPromptSig = '', fmtEditFor = null;
+  function projFmt(p) { var ci = projChannelInfo(p); return p.fmt || CHX.channelFormat(ci.ch); }
+  function projFmtName(p) { return p && p.fmt ? p.fmt.name : '채널 기본 포맷'; }
+  function fmtSig(p) { return p.fmt ? JSON.stringify(CHX.FMT_FIELDS.map(function (k) { return p.fmt[k]; }).concat([p.fmt.name, p.fmt.note])) : 'ch'; }
+  function chFormats(ci) { return (ci && ci.ch && ci.ch.formats) || []; }
+  function renderFmtLine(p) {
+    var line = $('#fnFmtLine'); if (!line || !p) return;
+    var ci = projChannelInfo(p);
+    var sum = ci.ch ? CHX.formatSummary(projFmt(p), ci.ch) : '';
+    line.textContent = '🎞️ 적용 포맷: ' + projFmtName(p) + (sum ? ' · ' + sum : '');
+  }
+  function fmtFields() {
+    return { name: $('#fmName').value, format: $('#fmType').value, formatOther: $('#fmTypeOther').value, length: $('#fmLength').value,
+      structure: $('#fmStructure').value, shooting: $('#fmShoot').value, lastLine: $('#fmLast').value, finalFormat: $('#fmItems').value, note: $('#fmNote').value };
+  }
+  function fillFmtFields(f, nameOverride) {
+    $('#fmName').value = nameOverride !== undefined ? nameOverride : (f.name || '');
+    $('#fmType').value = CHX.FORMATS[f.format] ? f.format : '';
+    $('#fmTypeOther').value = f.formatOther || '';
+    $('#fmLength').value = f.length || ''; $('#fmStructure').value = f.structure || ''; $('#fmShoot').value = f.shooting || '';
+    $('#fmLast').value = f.lastLine || ''; $('#fmItems').value = f.finalFormat || ''; $('#fmNote').value = f.note || '';
+    $('#fmTypeOtherWrap').classList.toggle('hidden', $('#fmType').value !== 'other');
+  }
+  function fillFmtPicker(p, ci) {
+    var sel = $('#fmPick'); sel.innerHTML = '';
+    var add = function (v, label) { var o = el('option', null, label); o.value = v; sel.appendChild(o); };
+    add('cur', '지금 적용 중: ' + projFmtName(p));
+    if (p.fmt) add('ch', '채널 기본 포맷');
+    chFormats(ci).forEach(function (f) { if (!p.fmt || f.name !== p.fmt.name) add('f:' + f.id, '저장한 포맷: ' + f.name); });
+    add('new', '＋ 새 포맷 만들기');
+    sel.value = 'cur';
+    fillFmtFields(projFmt(p));
+  }
+  function renderFmtBox(p, ci) {
+    var box = $('#fnFmtBox'); if (!box) return;
+    box.classList.toggle('hidden', !ci.ch);
+    if (!ci.ch) return;
+    var f = projFmt(p);
+    $('#fnFmtName').textContent = projFmtName(p) + (p.fmt ? ' (이번 영상만)' : '');
+    $('#fnFmtSum').textContent = CHX.formatSummary(f, ci.ch) || '채널 설정에 영상 유형·길이가 없어요. 필요하면 아래에서 정해 주세요.';
+    $('#fmReset').classList.toggle('hidden', !p.fmt);
+    var chg = p.fmt ? CHX.formatChange(ci.ch, p.fmt) : null, fiction = CHX.isFiction(ci.ch);
+    var hint = $('#fmHint');
+    if (!chg || !chg.changed) hint.textContent = '포맷을 바꾸지 않으면 그대로 진행하면 돼요.';
+    else if (!chg.content) hint.textContent = '✅ 구성·표기만 바뀌었어요. 자료 조사·답변 비교·' + (fiction ? '최종 검토' : '사실 검증') + '를 다시 할 필요 없어요.';
+    else hint.textContent = '⚠️ 영상 유형이나 길이가 바뀌었어요. 같은 내용을 형식만 바꿔 쓰면 다시 할 필요 없어요. 길이가 늘어 ' + (fiction ? '새 장면·설정이 생기면 그 부분만 최종 검토' : '새 사실·수치가 들어가면 그 부분만 사실 검증') + '를 한 번 더 받으세요.';
+    hint.className = 'hint small' + (chg && chg.content ? ' fmt-warn' : '');
+    if (fmtEditFor !== p.id + '|' + fmtSig(p) + '|' + chFormats(ci).length) { fillFmtPicker(p, ci); fmtEditFor = p.id + '|' + fmtSig(p) + '|' + chFormats(ci).length; }
+    // 최종 대본 칸 위: 이 대본의 포맷
+    var ff = $('#pjFinalFmt'), txt = p.steps.final.finalText.trim();
+    if (!txt) { ff.textContent = '🎞️ 이번 대본 포맷: ' + projFmtName(p); ff.className = 'hint small'; }
+    else if (p.finalFmt && p.finalFmt !== projFmtName(p)) {
+      ff.textContent = '⚠️ 지금 대본은 ‘' + p.finalFmt + '’ 포맷으로 만든 대본이에요. 포맷을 ‘' + projFmtName(p) + '’(으)로 바꿨어요. 새 포맷 대본을 받아 붙여넣으세요. 저장된 대본은 앱이 바꾸지 않고, 바꾸기 전 대본은 ‘이전 버전’에 보관돼 있어요.';
+      ff.className = 'status-box warn';
+    } else { ff.textContent = '🎞️ 이 대본의 포맷: ' + (p.finalFmt || projFmtName(p)); ff.className = 'hint small'; }
+    // 다른 탭에서 포맷이 바뀌었으면 질문도 새 포맷으로
+    if (fmtPromptSig && fmtPromptSig.split('|')[0] === p.id && fmtPromptSig !== p.id + '|' + fmtSig(p) && $('#fnPrompt').value.trim() && document.activeElement !== $('#fnPrompt')) {
+      fmtPromptSig = p.id + '|' + fmtSig(p);
+      try { $('#fnBuild').click(); } catch (e) { /* 무시 */ }
+    }
+    renderFmtLine(p);
+  }
+  // 포맷을 바꾸기 전에 지금 대본을 이전 버전으로 보관 (대본 자체는 그대로)
+  function keepBeforeFormat(p) {
+    finSave();
+    p = findProject(p.id) || p;
+    if (!p.steps.final.finalText.trim()) return true;
+    var ok = addVersion(p, p.steps.final.finalText, 'before-format');
+    if (!ok) toast('⚠️ 지금 대본을 이전 버전에 보관하지 못해 포맷을 바꾸지 않았어요. 저장 공간을 확인하세요.');
+    return ok;
+  }
+  function afterFmtChange(msg) {
+    var p = findProject(currentProject); if (!p) return;
+    fmtEditFor = null;
+    renderProject();
+    try { $('#fnBuild').click(); } catch (e) { /* 무시 */ }
+    toast(msg);
+  }
+  function applyFmtToProject(f) {
+    var p = findProject(currentProject); if (!p) return false;
+    var ci = projChannelInfo(p); if (!ci.ch) return false;
+    var nf = f ? normFmt(f) : null;
+    if (nf && !CHX.formatChange(ci.ch, nf).changed) nf = null; // 채널 기본 포맷과 같으면 기본 포맷 그대로
+    if (fmtSig(p) === (nf ? fmtSig({ fmt: nf }) : 'ch')) return 'same';
+    if (!keepBeforeFormat(p)) return false;
+    var ok = setProj(p.id, function (x) { if (nf) x.fmt = nf; else delete x.fmt; x.updatedAt = Date.now(); });
+    if (!ok) { toast('⚠️ 저장 공간이 부족해 포맷을 저장하지 못했어요. 지금 포맷은 그대로예요.'); return false; }
+    return nf ? 'set' : 'reset';
+  }
+  $('#fmPick').addEventListener('change', function () {
+    var p = findProject(currentProject); if (!p) return;
+    var ci = projChannelInfo(p), v = this.value;
+    if (v === 'cur') fillFmtFields(projFmt(p));
+    else if (v === 'ch') fillFmtFields(CHX.channelFormat(ci.ch));
+    else if (v === 'new') { fillFmtFields(projFmt(p), ''); $('#fmEdit').open = true; try { $('#fmName').focus(); } catch (e) { /* 무시 */ } }
+    else { var f = chFormats(ci).find(function (x) { return 'f:' + x.id === v; }); if (f) fillFmtFields(f); }
+  });
+  $('#fmType').addEventListener('change', function () { $('#fmTypeOtherWrap').classList.toggle('hidden', this.value !== 'other'); });
+  $('#fmApply').addEventListener('click', function () {
+    var f = fmtFields();
+    if (!f.name.trim() || f.name.trim() === '채널 기본 포맷') f.name = '이번 영상 포맷'; // 채널 기본 포맷과 같으면 아래에서 기본 포맷으로 처리
+    var r = applyFmtToProject(f);
+    if (r === 'same') { toast('지금 포맷과 같아요. 바뀐 것이 없어요.'); return; }
+    if (r) afterFmtChange(r === 'set' ? '🎞️ ‘' + f.name.trim() + '’ 포맷을 이번 영상에만 적용하고, 요청 질문을 새 포맷으로 다시 만들었어요. 저장된 대본은 그대로예요.' : '🎞️ 채널 기본 포맷으로 진행해요. 요청 질문을 다시 만들었어요.');
+  });
+  $('#fmReset').addEventListener('click', function () {
+    var r = applyFmtToProject(null);
+    if (r && r !== 'same') afterFmtChange('🎞️ 채널 기본 포맷으로 되돌리고 요청 질문을 다시 만들었어요. 저장된 대본은 그대로예요.');
+  });
+  $('#fmSaveNew').addEventListener('click', function () {
+    var p = findProject(currentProject); if (!p) return;
+    var ci = projChannelInfo(p); if (!ci.ch) return;
+    var f = normFmt(fmtFields());
+    if (!f) { toast('새 포맷의 이름을 적어 주세요.'); try { $('#fmName').focus(); } catch (e) { /* 무시 */ } return; }
+    var same = chFormats(ci).find(function (x) { return x.name === f.name; });
+    if (same && !confirm('‘' + f.name + '’ 포맷이 이미 있어요. 새 내용으로 바꿔 저장할까요?\n(취소하면 아무것도 바뀌지 않아요)')) return;
+    var ok = mutateChannels(function (st) {
+      var c = st.list.find(function (k) { return k.id === ci.ch.id; }); if (!c) return false;
+      var list = Array.isArray(c.formats) ? c.formats : [];
+      var i = list.findIndex(function (x) { return x.name === f.name; });
+      if (i >= 0) { f.id = list[i].id; list[i] = f; } else list.push(f);
+      c.formats = list;
+    });
+    if (!ok) { toast('⚠️ 저장 공간이 부족해 포맷을 저장하지 못했어요.'); return; }
+    var r = applyFmtToProject(f);
+    afterFmtChange('💾 ‘' + f.name + '’ 포맷을 이 채널의 포맷 목록에 저장했어요.' + (r === 'set' ? ' 이번 영상에도 적용했어요.' : ''));
+  });
+  $('#fmSaveDefault').addEventListener('click', function () {
+    var p = findProject(currentProject); if (!p) return;
+    var ci = projChannelInfo(p); if (!ci.ch) return;
+    var f = fmtFields();
+    if (!CHX.formatChange(ci.ch, f).changed) { toast('채널 기본 포맷과 같아요. 바뀐 것이 없어요.'); return; }
+    if (!confirm('‘' + ci.ch.name + '’ 채널의 기본 포맷(영상 유형·길이·구성·촬영·마지막 줄·최종 대본 구성)을 이 내용으로 바꿀까요?\n앞으로 이 채널의 다른 영상에도 적용돼요.\n지금 기본 포맷은 포맷 목록에 ‘이전 기본 포맷’으로 보관해요.')) return;
+    var old = normFmt(Object.assign(CHX.channelFormat(ci.ch), { id: '', name: '이전 기본 포맷 (' + formatDate(Date.now()).slice(0, 10) + ')' }));
+    var ok = mutateChannels(function (st) {
+      var c = st.list.find(function (k) { return k.id === ci.ch.id; }); if (!c) return false;
+      var list = Array.isArray(c.formats) ? c.formats : [];
+      if (old) list.push(old);
+      c.formats = list.slice(-50);
+      CHX.FMT_FIELDS.forEach(function (k) { c[k] = f[k] || ''; }); // 최종 대본 구성이 비어 있으면 기본 구성 사용
+      if (!CHX.FORMATS[c.format]) c.format = ci.ch.format;
+      c.updatedAt = Date.now();
+    });
+    if (!ok) { toast('⚠️ 저장 공간이 부족해 채널 기본 포맷을 바꾸지 못했어요. 채널 설정은 그대로예요.'); return; }
+    applyFmtToProject(null);
+    afterFmtChange('💾 채널 기본 포맷을 바꿨어요. 예전 기본 포맷은 포맷 목록에 보관했어요. 저장된 대본은 그대로예요.');
+  });
+
   // 프로젝트 화면의 ⑤단계 표시 (renderProject 에서 호출)
   function renderFinalStep(p, ci) {
     if (fin.pid !== p.id) { finSave(); finLoad(p); }
@@ -4481,6 +4654,7 @@
       fin.base = p.steps.final.finalText; $('#pjFinal').value = fin.base; finMeta();
     }
     renderFinalBuilder(p, ci);
+    renderFmtBox(p, ci);
     renderVersions();
   }
 
@@ -5566,7 +5740,7 @@
     p = findProject(p.id) || p;
     var t = p.steps.final.finalText;
     if (!t.trim()) { toast('아직 최종 대본이 없어요.'); return; }
-    viewText('📜 ' + (projTopic(p).title || p.name), t, '최종 대본');
+    viewText('📜 ' + (projTopic(p).title || p.name) + ' · 🎞️ ' + (p.finalFmt || projFmtName(p)), t, '최종 대본');
   }
 
   // ---- 상태 고치기 (입력 중인 칸은 건드리지 않음) ----
