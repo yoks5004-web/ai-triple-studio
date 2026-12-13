@@ -1056,3 +1056,33 @@ body.modal-open { overflow: hidden; }
   .step-btn .step-title { font-size: .62rem; }
   .ref-row { grid-template-columns: 1fr; }
 }
+
+/* ---------- 4단계: 답변 비교 메뉴 · 종합 · 사실 검증 · 출처 ---------- */
+.rv-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 12px; }
+.rv-tab { min-height: 48px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-size: .82rem; font-weight: 600; line-height: 1.25; cursor: pointer; overflow-wrap: anywhere; }
+.rv-tab.active { border-color: var(--primary); background: var(--primary); color: #fff; }
+@media (max-width: 400px) { .rv-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rv-tab { font-size: .88rem; } }
+.ans-extra { display: grid; gap: 6px; margin: 8px 0 4px; }
+.ans-extra .note { min-height: 44px; font-size: 16px; }
+.pick-row { font-size: .88rem; }
+.rv-open .btn { flex: 1 1 140px; }
+.rv-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.rv-item { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); min-width: 0; }
+.card .rv-item { background: var(--field); }
+.rv-title { font-size: .95rem; overflow-wrap: anywhere; }
+.rv-meta { font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
+.rv-preview { font-size: .84rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-item .row { margin-top: 4px; }
+.src-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.src-head .rv-title { flex: 1; min-width: 0; }
+.src-st { flex: none; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: .74rem; font-weight: 700; white-space: nowrap; background: var(--field); color: var(--muted); }
+.src-st.st-needs { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
+.src-st.st-verified { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-ink); }
+.src-st.st-fix { border-color: #fca5a5; background: #fef2f2; color: #b91c1c; }
+[data-theme="dark"] .src-st.st-fix { border-color: #7f1d1d; background: #2a1215; color: #fca5a5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .src-st.st-fix { border-color: #7f1d1d; background: #2a1215; color: #fca5a5; } }
+.src-url { font-size: .82rem; overflow-wrap: anywhere; word-break: break-all; color: var(--primary); }
+.src-url.bad { color: var(--warn-ink); }
+.pj-review { margin-top: 8px; }
+.pj-review .btn { flex: 1 1 90px; }
+#ckCustom { margin-top: 8px; }

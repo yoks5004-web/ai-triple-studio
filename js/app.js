@@ -183,8 +183,13 @@
   function draftRev(d) { return d && typeof d._rev === 'number' && isFinite(d._rev) ? d._rev : 0; }
 
   function newDraft() {
-    return { id: null, question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '', channel: null, task: null, project: null, step: null };
+    return { id: null, question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '', channel: null, task: null, project: null, step: null,
+      notes: { claude: '', chatgpt: '', gemini: '' }, unpick: [], rid: newRid() };
   }
+  // 4단계: 빠른 질문의 종합·검증 기록을 묶는 번호
+  function newRid() { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function normNotes(x) { var o = { claude: '', chatgpt: '', gemini: '' }; AI_KEYS.forEach(function (k) { o[k] = x && typeof x[k] === 'string' ? x[k].slice(0, 2000) : ''; }); return o; }
+  function normUnpick(x) { return Array.isArray(x) ? AI_KEYS.filter(function (k) { return x.indexOf(k) >= 0; }) : []; }
 
   function str(v) { return typeof v === 'string' ? v : ''; }
 
@@ -203,6 +208,10 @@
     n.project = typeof d.project === 'string' && SAFE_ID.test(d.project) ? d.project : null;
     n.step = n.project && ['plan', 'research', 'script', 'title', 'final'].indexOf(d.step) >= 0 ? d.step : null;
     if (!n.step) n.project = null;
+    // 4단계: 답변별 메모, 비교·종합에서 뺀 답변, 종합·검증 기록 묶음 번호
+    n.notes = normNotes(d.notes);
+    n.unpick = normUnpick(d.unpick);
+    if (typeof d.rid === 'string' && SAFE_ID.test(d.rid)) n.rid = d.rid;
     return n;
   }
 
@@ -278,7 +287,7 @@
   }
 
   function draftSig(d) {
-    return JSON.stringify([d.question || '', d.answers && d.answers.claude || '', d.answers && d.answers.chatgpt || '', d.answers && d.answers.gemini || '', d.memo || '']);
+    return JSON.stringify([d.question || '', d.answers && d.answers.claude || '', d.answers && d.answers.chatgpt || '', d.answers && d.answers.gemini || '', d.memo || '', d.notes || null]);
   }
 
   // 작성 중 내용을 저장소에 기록
@@ -547,7 +556,7 @@
     if (name === 'projects') renderProjects();
     if (name === 'project') renderProject();
     if (name === 'prompts') renderPrompts();
-    if (name === 'compare') renderQuestionPreview();
+    if (name === 'compare') { renderQuestionPreview(); if (typeof renderReview === 'function' && RV) renderReview(); }
     if (name === 'saved') { refreshSaved(); renderSaved(); renderRecovery(); renderMoveGuide(); }
     window.scrollTo(0, 0);
     var hash = tabHash(name);
@@ -648,9 +657,9 @@
   prefillEl.checked = !!prefs.prefill;
   prefillEl.addEventListener('change', function () { prefs.prefill = prefillEl.checked; savePrefs(); });
 
-  function openAI(key) {
+  function openAI(key, text) {
     var ai = AIS[key];
-    var q = (state.question || '').trim();
+    var q = (typeof text === 'string' ? text : (state.question || '')).trim();
     var url = ai.url;
     if (prefs.prefill && ai.prefill && q && q.length <= PREFILL_MAX) {
       url = ai.prefill + encodeURIComponent(q);
@@ -705,7 +714,14 @@
       $('.counter', node).textContent = countText(ta.value);
       updateBadge();
       saveDraft();
+      if (typeof renderPickInfo === 'function') renderPickInfo();
     });
+    var note = $('.note', node), pick = $('.pick', node);
+    note.setAttribute('aria-label', AIS[k].name + ' 답변 메모');
+    note.value = (state.notes && state.notes[k]) || '';
+    note.addEventListener('input', function () { state.notes[k] = note.value; saveDraft(); });
+    pick.checked = state.unpick.indexOf(k) < 0;
+    pick.addEventListener('change', function () { setPick(k, pick.checked); });
     $('.act-paste', node).addEventListener('click', function () { pasteInto(ta); });
     $('.act-copy', node).addEventListener('click', function () {
       copyText(ta.value.trim()).then(function (ok) { if (ok) toast('✅ ' + AIS[k].name + ' 답변을 복사했습니다.'); });
@@ -795,8 +811,10 @@
   // 현재 화면 상태 → 켜진 AI의 답변만 담은 결과 객체
   function currentResult() {
     var answers = { claude: '', chatgpt: '', gemini: '' };
-    enabledKeys().forEach(function (k) { answers[k] = state.answers[k] || ''; });
+    var notes = { claude: '', chatgpt: '', gemini: '' };
+    enabledKeys().forEach(function (k) { answers[k] = state.answers[k] || ''; notes[k] = (state.notes && state.notes[k]) || ''; });
     return {
+      notes: notes,
       id: state.id,
       question: state.question,
       answers: answers,
@@ -837,6 +855,7 @@
       lines.push('');
       lines.push('【' + AIS[k].name + ' 답변】' + (item.best === k && (item.answers[k] || '').trim() ? ' ⭐최고' : ''));
       lines.push(a);
+      if (item.notes && (item.notes[k] || '').trim()) lines.push('(내 메모) ' + item.notes[k].trim());
     });
     if ((item.memo || '').trim()) {
       lines.push('');
@@ -847,7 +866,7 @@
   }
 
   function hasContent(item) {
-    return !!((item.question || '').trim() || AI_KEYS.some(function (k) { return (item.answers[k] || '').trim(); }) || (item.memo || '').trim());
+    return !!((item.question || '').trim() || AI_KEYS.some(function (k) { return (item.answers[k] || '').trim() || (item.notes && (item.notes[k] || '').trim()); }) || (item.memo || '').trim());
   }
 
   $('#copyResult').addEventListener('click', function () {
@@ -881,6 +900,8 @@
       best: r.best,
       memo: r.memo
     };
+    if (AI_KEYS.some(function (k) { return (r.notes[k] || '').trim(); })) item.notes = r.notes;
+    if (state.rid) item.rid = state.rid;
     if (r.channel) { item.channel = r.channel; if (r.task) item.task = r.task; snapChannel(item); }
     var proj = state.project ? findProject(state.project) : null;
     if (proj) { item.projectId = proj.id; item.projectName = proj.name; item.stepId = state.step; }
@@ -924,6 +945,8 @@
       var ta = $('textarea', card);
       ta.value = state.answers[k] || '';
       $('.counter', card).textContent = countText(ta.value);
+      $('.note', card).value = (state.notes && state.notes[k]) || '';
+      $('.pick', card).checked = state.unpick.indexOf(k) < 0;
     });
     renderBest();
     updateBadge();
@@ -1964,9 +1987,11 @@
     PJ.reload(); PR.reload();
     data.projects = { list: PJ.data.list };
     data.prompts = { list: PR.data.list };
+    RV.reload();
+    data.review = { list: RV.data.list };
     downloadJSON(data, 'ai-studio-backup-' + stamp() + '.json');
     var tpN = Object.keys(tpStore.byCh).reduce(function (n, k) { return n + tpStore.byCh[k].length; }, 0);
-    var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 주제 ' + tpN + '개 · 프로젝트 ' + PJ.data.list.length + '개 · 내 프롬프트 ' + PR.data.list.length + '개 · 내 파일 > 다운로드)';
+    var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 주제 ' + tpN + '개 · 프로젝트 ' + PJ.data.list.length + '개 · 내 프롬프트 ' + PR.data.list.length + '개 · 종합·검증·출처 ' + RV.data.list.length + '개 · 내 파일 > 다운로드)';
     toast(msg);
     setStatus('#backupStatus', 'ok', msg);
   });
@@ -2056,7 +2081,7 @@
 
   // 백업 파일 해석: 1.0(기록만), 2.0 1단계(기록+채널 정보), 2-1단계(기록+채널 설정), 채널 백업
   function parseBackup(data) {
-    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '', topics = null, projects = [], prompts = [];
+    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '', topics = null, projects = [], prompts = [], review = [];
     if (Array.isArray(data)) items = data;
     else if (data && typeof data === 'object') {
       if (Array.isArray(data.items)) items = data.items;
@@ -2069,9 +2094,10 @@
       if (data.topics && typeof data.topics === 'object') topics = normTopicStore(data.topics);
       if (data.projects && typeof data.projects === 'object') projects = (normListStore(data.projects, normProject) || { list: [] }).list;
       if (data.prompts && typeof data.prompts === 'object') prompts = (normListStore(data.prompts, normPrompt) || { list: [] }).list;
+      if (data.review && typeof data.review === 'object') review = (normListStore(data.review, normReview) || { list: [] }).list;
     }
     if (topics && !Object.keys(topics.byCh).length) topics = null;
-    if (!items && !chs.length && !topics && !projects.length && !prompts.length) return null;
+    if (!items && !chs.length && !topics && !projects.length && !prompts.length && !review.length) return null;
     var cleanItems = [];
     (items || []).forEach(function (s) {
       if (!s || typeof s !== 'object' || !s.id) return;
@@ -2084,6 +2110,8 @@
         if (typeof s.channelEmoji === 'string' && s.channelEmoji) item.channelEmoji = clip(s.channelEmoji, 8);
       }
       if (toTime(s.updatedAt)) item.updatedAt = toTime(s.updatedAt);
+      if (s.notes && typeof s.notes === 'object') { var nn = normNotes(s.notes); if (AI_KEYS.some(function (k) { return nn[k].trim(); })) item.notes = nn; }
+      if (typeof s.rid === 'string' && SAFE_ID.test(s.rid)) item.rid = s.rid;
       if (typeof s.projectId === 'string' && SAFE_ID.test(s.projectId)) { item.projectId = s.projectId; item.projectName = clip(s.projectName, 80); if (STEP_IDS.indexOf(s.stepId) >= 0) item.stepId = s.stepId; }
       cleanItems.push(item);
     });
@@ -2091,7 +2119,7 @@
     var seen = {};
     chs.forEach(function (c) { var n = normChannel(c); if (n && !seen[n.id]) { seen[n.id] = true; cleanChs.push(n); } });
     var cleanRemoved = normStore({ list: [], removed: removed }).removed;
-    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items, topics: topics ? topics.byCh : {}, projects: projects, prompts: prompts };
+    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items, topics: topics ? topics.byCh : {}, projects: projects, prompts: prompts, review: review };
   }
 
   function topicSig(t) { return JSON.stringify([t.title, t.memo || '', t.status]); }
@@ -2102,7 +2130,7 @@
     var cur = readSaved();
     var byId = {};
     cur.forEach(function (s) { byId[s.id] = s; });
-    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0, newTopics: [], sameTopics: 0, diffTopics: 0, dupTopics: [], newProjects: [], sameProjects: 0, diffProjects: 0, newPrompts: [], samePrompts: 0, diffPrompts: 0 };
+    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0, newTopics: [], sameTopics: 0, diffTopics: 0, dupTopics: [], newProjects: [], sameProjects: 0, diffProjects: 0, newPrompts: [], samePrompts: 0, diffPrompts: 0, newReview: [], sameReview: 0, diffReview: 0 };
     parsed.items.forEach(function (s) {
       var c = byId[s.id];
       if (!c) plan.newItems.push(s);
@@ -2141,6 +2169,12 @@
     (parsed.prompts || []).forEach(function (x) {
       var ex = prs.list.find(function (k) { return k.id === x.id; });
       if (!ex) plan.newPrompts.push(x); else if (ex.name === x.name && ex.content === x.content) plan.samePrompts++; else plan.diffPrompts++;
+    });
+    // 종합·검증·출처: 같은 번호가 있으면 건너뜀 (지금 내용·확인 상태는 바꾸지 않음)
+    var rvs = RV.read(false) || RV.data;
+    (parsed.review || []).forEach(function (x) {
+      var ex = rvs.list.find(function (k) { return k.id === x.id; });
+      if (!ex) plan.newReview.push(x); else if (JSON.stringify(Object.assign({}, ex, { updatedAt: 0 })) === JSON.stringify(Object.assign({}, x, { updatedAt: 0 }))) plan.sameReview++; else plan.diffReview++;
     });
     return plan;
   }
@@ -2222,7 +2256,19 @@
       if (hasPr) ps.appendChild(check('impPrompts', '새 프롬프트 불러오기', true));
       body.push(ps);
     }
-    if (!hasItems && !hasChs && !hasTopics && !hasPj && !hasPr) {
+    var hasRv = plan.newReview.length;
+    if ((parsed.review || []).length) {
+      var rs = el('div', 'modal-sec');
+      rs.appendChild(el('h3', null, '🔎 종합·검증·출처 ' + parsed.review.length + '개'));
+      rs.appendChild(infoList([
+        '새 항목: ' + plan.newReview.length + '개',
+        plan.sameReview ? '이미 있는 항목: ' + plan.sameReview + '개 (건너뜀)' : '',
+        plan.diffReview ? '같은 항목인데 내용이 다른 것: ' + plan.diffReview + '개 (지금 내용 유지, 건너뜀)' : ''
+      ]));
+      if (hasRv) rs.appendChild(check('impReview', '새 종합·검증·출처 불러오기', true));
+      body.push(rs);
+    }
+    if (!hasItems && !hasChs && !hasTopics && !hasPj && !hasPr && !hasRv) {
       var none = '새로 불러올 기록이 없습니다. (이미 모두 있음)';
       toast(none);
       setStatus(statusTarget(), 'info', 'ℹ️ ' + none + ' 바뀐 것은 없어요.');
@@ -2245,6 +2291,7 @@
             topicDups: opts.impTopicDups ? opts.impTopicDups.checked : false,
             projects: opts.impProjects ? opts.impProjects.checked : false,
             prompts: opts.impPrompts ? opts.impPrompts.checked : false,
+            review: opts.impReview ? opts.impReview.checked : false,
             skipChIds: plan.newChs.filter(function (c) { return !(opts['impCh-' + c.id] && opts['impCh-' + c.id].checked); }).map(function (c) { return c.id; })
           };
           setTimeout(function () { applyImport(parsed, choice); }, 0);
@@ -2279,10 +2326,10 @@
     if (choice.topicDups) addTps = addTps.concat(plan.dupTopics);
     addTps = addTps.filter(function (x) { return !skipCh[x.ch]; });
 
-    var addPj = choice.projects ? plan.newProjects : [], addPr = choice.prompts ? plan.newPrompts : [];
+    var addPj = choice.projects ? plan.newProjects : [], addPr = choice.prompts ? plan.newPrompts : [], addRv = choice.review ? plan.newReview : [];
     // 실패하면 모두 원래대로 되돌리기 위한 원본
     var snap = {};
-    [KEY_SAVED, KEY_CHANNELS, KEY_TOPICS, KEY_PROJECTS, KEY_PROMPTS].forEach(function (k) { try { snap[k] = localStorage.getItem(k); } catch (e) { snap[k] = null; } });
+    [KEY_SAVED, KEY_CHANNELS, KEY_TOPICS, KEY_PROJECTS, KEY_PROMPTS, KEY_REVIEW].forEach(function (k) { try { snap[k] = localStorage.getItem(k); } catch (e) { snap[k] = null; } });
     var beforeSaved = readSaved();
     var beforeChRaw = null;
     try { beforeChRaw = localStorage.getItem(KEY_CHANNELS); } catch (e) { beforeChRaw = null; }
@@ -2335,13 +2382,14 @@
       }
     }
     var pjOk = true;
-    if (savedOk && chOk && tpOk && (addPj.length || addPr.length)) {
+    if (savedOk && chOk && tpOk && (addPj.length || addPr.length || addRv.length)) {
       if (addPj.length) pjOk = PJ.mutate(function (st) { addPj.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (pjOk && addPr.length) pjOk = PR.mutate(function (st) { addPr.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
+      if (pjOk && addRv.length) pjOk = RV.mutate(function (st) { addRv.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (!pjOk) {
         // 원래 없던 키는 다시 없는 상태로, 있던 키는 원래 값으로 (불러오기 전과 똑같이)
         Object.keys(snap).forEach(function (k) { try { if (snap[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, snap[k]); } catch (e) { /* 무시 */ } });
-        chStore = readChannelStore(false) || chStore; tpStore = readTopicStore(false) || tpStore; PJ.reload(); PR.reload();
+        chStore = readChannelStore(false) || chStore; tpStore = readTopicStore(false) || tpStore; PJ.reload(); PR.reload(); RV.reload();
       }
     }
     refreshSaved();
@@ -2360,8 +2408,9 @@
     if (addTps.length) parts.push('주제 ' + addTps.length + '개');
     if (addPj.length) parts.push('프로젝트 ' + addPj.length + '개');
     if (addPr.length) parts.push('내 프롬프트 ' + addPr.length + '개');
+    if (addRv.length) parts.push('종합·검증·출처 ' + addRv.length + '개');
     var tpAll = Object.keys(parsed.topics || {}).reduce(function (n, k) { return n + parsed.topics[k].length; }, 0);
-    var skipped = plan.sameItems + plan.sameChs + (choice.itemCopies ? 0 : plan.diffItems.length) + (choice.chCopies ? 0 : plan.diffChs.length) + (tpAll - addTps.length) + ((parsed.projects || []).length - addPj.length) + ((parsed.prompts || []).length - addPr.length);
+    var skipped = plan.sameItems + plan.sameChs + (choice.itemCopies ? 0 : plan.diffItems.length) + (choice.chCopies ? 0 : plan.diffChs.length) + (tpAll - addTps.length) + ((parsed.projects || []).length - addPj.length) + ((parsed.prompts || []).length - addPr.length) + ((parsed.review || []).length - addRv.length);
     var msg = parts.length ? '⬆️ ' + parts.join(', ') + '를 불러왔습니다.' : '선택한 항목이 없어 아무것도 불러오지 않았어요.';
     toast(msg);
     setStatus(statusTarget(), parts.length ? 'ok' : 'info', (parts.length ? '✅ ' : 'ℹ️ ') + msg.replace(/^⬆️ /, '') + (skipped ? ' 이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : ''));
@@ -2374,6 +2423,7 @@
         addTps.length ? '주제 ' + addTps.length + '개를 제작 상태와 함께 더했어요.' : '',
         addPj.length ? '프로젝트 ' + addPj.length + '개를 더했어요.' : '',
         addPr.length ? '내 프롬프트 ' + addPr.length + '개를 더했어요.' : '',
+        addRv.length ? '종합·검증·출처 ' + addRv.length + '개를 더했어요. (출처 확인 상태는 백업 그대로)' : '',
         skipped ? '이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : '',
         '원래 있던 기록·채널·주제·프로젝트·프롬프트는 그대로예요.'
       ])],
@@ -2911,7 +2961,7 @@
   function newProjId() { return 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function newPromptId() { return 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
-  function emptySlot() { return { question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '', extra: '', must: '', no: '', refs: [], finalText: '', savedId: '', updatedAt: 0 }; }
+  function emptySlot() { return { question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '', extra: '', must: '', no: '', refs: [], finalText: '', savedId: '', updatedAt: 0, notes: { claude: '', chatgpt: '', gemini: '' }, unpick: [] }; }
   function normSlot(x) {
     var n = emptySlot();
     if (!x || typeof x !== 'object') return n;
@@ -2924,6 +2974,8 @@
     n.finalText = clip(x.finalText, BIG);
     n.savedId = clip(x.savedId, 80);
     n.updatedAt = toTime(x.updatedAt);
+    n.notes = normNotes(x.notes);
+    n.unpick = normUnpick(x.unpick);
     return n;
   }
   function normProject(p) {
@@ -3003,7 +3055,7 @@
   }
   function slotHas(sl) { return !!(sl.question.trim() || AI_KEYS.some(function (k) { return sl.answers[k].trim(); }) || sl.memo.trim() || sl.finalText.trim()); }
   function slotAnswers(sl) { return AI_KEYS.filter(function (k) { return sl.answers[k].trim(); }).length; }
-  function slotSig(o) { return JSON.stringify([o.question || '', o.answers.claude || '', o.answers.chatgpt || '', o.answers.gemini || '', o.memo || '', o.best || null]); }
+  function slotSig(o) { return JSON.stringify([o.question || '', o.answers.claude || '', o.answers.chatgpt || '', o.answers.gemini || '', o.memo || '', o.best || null, o.notes || null, o.unpick || []]); }
 
   // ---- 작성 중 내용 → 연결된 프로젝트 단계로 자동 저장 (writeDraft 가 성공한 뒤 호출) ----
   function pushDraftToProject() {
@@ -3019,6 +3071,7 @@
       var sl = x.steps[stepId];
       sl.question = state.question; sl.answers = { claude: state.answers.claude, chatgpt: state.answers.chatgpt, gemini: state.answers.gemini };
       sl.best = state.best; sl.memo = state.memo; sl.updatedAt = Date.now();
+      sl.notes = normNotes(state.notes); sl.unpick = normUnpick(state.unpick);
       x.step = stepId; x.updatedAt = Date.now();
     });
   }
@@ -3040,6 +3093,7 @@
     state = newDraft();
     state.question = sl.question; state.memo = sl.memo; state.best = sl.best;
     AI_KEYS.forEach(function (k) { state.answers[k] = sl.answers[k]; });
+    state.notes = normNotes(sl.notes); state.unpick = normUnpick(sl.unpick);
     state.channel = findCh(p.channel) || CHX.defaultById(p.channel) ? p.channel : null;
     state.task = state.channel ? stepInfo(stepId).task : null;
     state.project = pid; state.step = stepId;
@@ -3170,7 +3224,13 @@
       STEP_IDS.forEach(function (s) { c.steps[s].savedId = ''; });
       st.list.push(c);
     });
-    toast(ok ? '📄 프로젝트를 복제했어요. (질문·답변 포함)' : '저장하지 못했어요.');
+    if (ok) RV.mutate(function (st) {
+      var pre = 'p:' + pid + ':', add = [];
+      st.list.forEach(function (r) { if (r.scope.indexOf(pre) === 0) { var c = JSON.parse(JSON.stringify(r)); c.id = newRvId(r.kind); c.scope = 'p:' + copyId + ':' + r.scope.slice(pre.length); add.push(c); } });
+      if (!add.length) return false;
+      st.list = st.list.concat(add);
+    });
+    toast(ok ? '📄 프로젝트를 복제했어요. (질문·답변·종합·검증 포함)' : '저장하지 못했어요.');
     afterProjectChange();
   }
   function setArchived(pid, on) {
@@ -3288,6 +3348,8 @@
     $('#pjStepTitle').textContent = stepLabel(stepId);
     var n = AI_KEYS.filter(function (k) { return (state.answers[k] || '').trim(); }).length;
     $('#pjStepInfo').textContent = '질문 ' + countText(state.question) + ' · 답변 ' + n + '/3' + (state.best ? ' · ⭐ ' + AIS[state.best].name : '') + (sl.updatedAt ? ' · 저장 ' + formatDate(sl.updatedAt) : '');
+    var rc = reviewCount('p:' + p.id + ':' + stepId);
+    $('#pjReviewInfo').textContent = '이 단계: 종합 결과 ' + rc.synth + '개 · 검증 결과 ' + rc.check + '개 · 출처 ' + rc.source + '개' + (rc.source ? ' (직접 확인 완료 ' + rc.verified + '개)' : '');
     var isFinal = stepId === 'final';
     $('#pjFinalBox').classList.toggle('hidden', !isFinal);
     if (isFinal && document.activeElement !== $('#pjFinal')) { $('#pjFinal').value = sl.finalText; $('#pjFinalCount').textContent = countText(sl.finalText); }
@@ -3295,8 +3357,10 @@
   }
 
   // ---- 맞춤 질문 만들기 ----
-  var REF_SRC = [['best', '⭐ 최고 답변'], ['claude', 'Claude 답변'], ['chatgpt', 'ChatGPT 답변'], ['gemini', 'Gemini 답변'], ['memo', '나의 결론 메모'], ['final', '최종 대본']];
-  function refText(sl, src) {
+  var REF_SRC = [['best', '⭐ 최고 답변'], ['claude', 'Claude 답변'], ['chatgpt', 'ChatGPT 답변'], ['gemini', 'Gemini 답변'], ['memo', '나의 결론 메모'], ['final', '최종 대본'],
+    ['synth', '최근 종합 결과'], ['check', '최근 검증 결과'], ['sources', '출처 목록']];
+  function refText(sl, src, scope) {
+    if (src === 'synth' || src === 'check' || src === 'sources') return scope ? reviewRefText(scope, src) : '';
     if (src === 'best') return sl.best && sl.answers[sl.best].trim() ? sl.answers[sl.best] : '';
     if (src === 'memo') return sl.memo;
     if (src === 'final') return sl.finalText;
@@ -3328,7 +3392,7 @@
     STEPS.forEach(function (x) {
       if (x.id === stepId) return;
       var other = p.steps[x.id];
-      var avail = REF_SRC.filter(function (r) { return refText(other, r[0]).trim(); });
+      var avail = REF_SRC.filter(function (r) { return refText(other, r[0], 'p:' + p.id + ':' + x.id).trim(); });
       if (!avail.length) return;
       any++;
       var saved = sl.refs.find(function (r) { return r.step === x.id; });
@@ -3360,7 +3424,7 @@
     var text = CHX.buildProjectPrompt(ci.ch, {
       step: stepId, topic: tp.title, extra: inp.extra, mustInclude: inp.must, forbidden: inp.no,
       custom: u ? { name: u.name, content: u.content } : null,
-      refs: inp.refs.map(function (r) { return { label: stepLabel(r.step) + ' (' + REF_SRC.find(function (x) { return x[0] === r.src; })[1] + ')', text: refText(p.steps[r.step], r.src) }; })
+      refs: inp.refs.map(function (r) { return { label: stepLabel(r.step) + ' (' + REF_SRC.find(function (x) { return x[0] === r.src; })[1] + ')', text: refText(p.steps[r.step], r.src, 'p:' + p.id + ':' + r.step) }; })
     });
     // 입력한 요청은 이 단계에 저장 (다음에 다시 열어도 그대로)
     PJ.mutate(function (st) {
@@ -3527,6 +3591,405 @@
   $('#cpManage').addEventListener('click', function () { showTab('prompts', true); });
   $('#projPrompts').addEventListener('click', function () { showTab('prompts', true); });
 
+  // =========================================================
+  // 4단계: 답변 비교 강화 · 답변 종합 · 사실 검증 요청 · 출처 관리
+  //  · 앱은 직접 분석·조사·검증하지 않음. AI에 보낼 요청 질문을 만들고, 받은 결과를 사용자가 붙여넣어 보관
+  //  · 종합·검증·출처는 별도 저장 키(ats.review.v1)에 보관 → 원본 AI 답변을 덮어쓰지 않음
+  //  · 프로젝트의 단계별(p:프로젝트:단계), 빠른 질문별(q:묶음 번호)로 따로 관리
+  //  · ‘출처 확인 완료’는 사용자가 직접 고르고 확인했을 때만
+  // =========================================================
+  var KEY_REVIEW = 'ats.review.v1';
+  var SRC_ST = { unchecked: '미확인', needs: '확인 필요', verified: '출처 확인 완료', fix: '수정 필요' };
+  var SRC_ST_IDS = ['unchecked', 'needs', 'verified', 'fix'];
+  var RV_AI = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', other: '기타' };
+  var SCOPE_RE = /^(p:[a-z0-9][a-z0-9-]{0,47}:(plan|research|script|title|final)|q:[a-z0-9][a-z0-9-]{0,47})$/;
+  var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function newRvId(kind) { return kind.charAt(0) + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function synthTitle(id) { var m = CHX.SYNTH_MODES.find(function (x) { return x.id === id; }); return m ? m.title : CHX.SYNTH_MODES[0].title; }
+  function normReview(x) {
+    if (!x || typeof x !== 'object' || !SAFE_ID.test(String(x.id || ''))) return null;
+    if (['synth', 'check', 'source'].indexOf(x.kind) < 0 || typeof x.scope !== 'string' || !SCOPE_RE.test(x.scope)) return null;
+    var n = { id: String(x.id), kind: x.kind, scope: x.scope, memo: clip(x.memo, 20000),
+      createdAt: toTime(x.createdAt) || Date.now(), updatedAt: toTime(x.updatedAt) || toTime(x.createdAt) || Date.now(),
+      projectName: clip(x.projectName, 80), channel: SAFE_ID.test(String(x.channel || '')) ? String(x.channel) : '' };
+    if (n.kind === 'source') {
+      n.claim = clip(x.claim, 2000); n.title = clip(x.title, 300); n.org = clip(x.org, 200);
+      n.url = clip(x.url, 2000).trim();
+      n.published = DATE_RE.test(String(x.published || '')) ? String(x.published) : '';
+      n.checkedAt = DATE_RE.test(String(x.checkedAt || '')) ? String(x.checkedAt) : '';
+      n.content = clip(x.content, 20000);
+      Object.assign(n, { status: SRC_ST_IDS.indexOf(x.status) >= 0 ? x.status : 'unchecked' }); // 상태는 저장된 값 그대로 (자동으로 확인 완료로 바꾸지 않음)
+      if (!(n.claim.trim() || n.title.trim() || n.url)) return null;
+      return n;
+    }
+    n.ai = RV_AI[x.ai] ? x.ai : 'other';
+    n.question = clip(x.question, BIG); n.prompt = clip(x.prompt, BIG); n.answer = clip(x.answer, BIG);
+    if (n.kind === 'synth') {
+      n.mode = CHX.SYNTH_MODES.some(function (m) { return m.id === x.mode; }) ? x.mode : CHX.SYNTH_MODES[0].id;
+      n.refs = normUnpick(x.refs);
+      n.refAnswers = {};
+      n.refs.forEach(function (k) { n.refAnswers[k] = clip(x.refAnswers && x.refAnswers[k], BIG); });
+    } else {
+      n.target = clip(x.target, 40); n.targetLabel = clip(x.targetLabel, 120); n.targetText = clip(x.targetText, BIG);
+    }
+    if (!n.answer.trim()) return null;
+    return n;
+  }
+  var RV = makeStore(KEY_REVIEW, normReview, '종합·검증·출처');
+  function rvScope() { return state.project && state.step ? 'p:' + state.project + ':' + state.step : 'q:' + state.rid; }
+  // 빠른 질문 묶음 번호를 작성 중 내용에 확실히 기록 (기록을 다시 찾을 수 있게)
+  function ensureRid() { var st = loadJSON(KEY_DRAFT, null); if (!state.project && (!st || st.rid !== state.rid)) commitDraft(); }
+  function rvList(kind, scope) {
+    return RV.data.list.filter(function (r) { return r.kind === kind && r.scope === (scope || rvScope()); })
+      .sort(function (a, b) { return kind === 'source' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt; });
+  }
+  function rvChannel() { var c = state.channel ? findCh(state.channel) : null; return c || null; }
+  function rvTopic() { var p = state.project ? findProject(state.project) : null; return p ? projTopic(p).title : ''; }
+  function rvMeta() { var p = state.project ? findProject(state.project) : null; return { projectName: p ? p.name : '', channel: state.channel || '' }; }
+
+  // ---- 비교: 선택한 답변 ----
+  function pickedKeys() { return enabledKeys().filter(function (k) { return (state.answers[k] || '').trim() && state.unpick.indexOf(k) < 0; }); }
+  function setPick(k, on) {
+    var i = state.unpick.indexOf(k);
+    if (on && i >= 0) state.unpick.splice(i, 1);
+    if (!on && i < 0) state.unpick.push(k);
+    $$('.answer-card[data-ai="' + k + '"] .pick, #syPick-' + k).forEach(function (c) { c.checked = on; });
+    saveDraft();
+    renderPickInfo();
+  }
+  function renderPickInfo() {
+    var has = enabledKeys().filter(function (k) { return (state.answers[k] || '').trim(); });
+    var pk = pickedKeys();
+    $('#pickInfo').textContent = has.length ? '답변 ' + has.length + '개 중 ' + pk.length + '개 선택됨' + (pk.length ? ' (' + pk.map(function (k) { return AIS[k].name; }).join(', ') + ')' : '') : '아직 붙여넣은 답변이 없어요. 답변이 1~2개만 있어도 비교·종합할 수 있어요.';
+    if (rvPanel === 'synth') renderSynthPick();
+  }
+  $('#copyPicked').addEventListener('click', function () {
+    var pk = pickedKeys();
+    if (!pk.length) { toast('선택한 답변이 없어요. 답변 카드의 ‘비교·종합에 포함’을 체크하세요.'); return; }
+    var r = currentResult();
+    AI_KEYS.forEach(function (k) { if (pk.indexOf(k) < 0) { r.answers[k] = ''; r.notes[k] = ''; } });
+    r.memo = '';
+    copyText(buildResultText(Object.assign({ createdAt: Date.now() }, r))).then(function (ok) { toast(ok ? '✅ 선택한 답변 ' + pk.length + '개를 복사했어요.' : '복사에 실패했어요.'); });
+  });
+  $('#goSynth').addEventListener('click', function () { showRv('synth'); });
+
+  // ---- 비교 화면 안의 메뉴 (답변 비교 · 답변 종합 · 사실 검증 · 출처 관리) ----
+  var rvPanel = 'compare';
+  function showRv(name) {
+    if (currentTab !== 'compare') showTab('compare', true);
+    rvPanel = name;
+    $$('.rv-tab').forEach(function (b) { var on = b.dataset.rv === name; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    $$('.rv-panel').forEach(function (p) { p.classList.toggle('hidden', p.id !== 'rvPanel-' + name); });
+    renderReview();
+  }
+  $$('.rv-tab').forEach(function (b) { b.addEventListener('click', function () { showRv(b.dataset.rv); }); });
+  var rvScopeShown = null;
+  function renderReview() {
+    if (rvScopeShown !== rvScope()) { rvScopeShown = rvScope(); resetSynth(); resetCheck(); }
+    renderPickInfo();
+    if (rvPanel === 'synth') renderSynth();
+    if (rvPanel === 'check') renderCheck();
+    if (rvPanel === 'sources') renderSources();
+  }
+  function rvItem(r, title, onOpen, onCopy, onDel) {
+    var li = el('li', 'rv-item'); li.dataset.rv = r.id;
+    li.appendChild(el('b', 'rv-title', title));
+    li.appendChild(el('span', 'rv-meta', [RV_AI[r.ai] ? RV_AI[r.ai] + ' 답변' : '', '저장 ' + formatDate(r.createdAt), r.updatedAt > r.createdAt + 1000 ? '수정 ' + formatDate(r.updatedAt) : ''].filter(Boolean).join(' · ')));
+    li.appendChild(el('span', 'rv-preview', shorten(r.answer, 110)));
+    var row = el('div', 'row');
+    row.appendChild(makeBtn('열기', 'btn sm primary rv-open-btn', onOpen));
+    row.appendChild(makeBtn('📋 복사', 'btn sm rv-copy', onCopy));
+    row.appendChild(makeBtn('🗑️ 삭제', 'btn sm danger rv-del', onDel));
+    li.appendChild(row);
+    return li;
+  }
+  function removeRv(id, label) {
+    if (!confirm(label + '을(를) 지울까요?\n(원본 AI 답변과 다른 기록은 그대로예요)')) return false;
+    var ok = RV.mutate(function (st) { var i = st.list.findIndex(function (k) { return k.id === id; }); if (i < 0) return false; st.list.splice(i, 1); });
+    toast(ok ? '🗑️ 지웠어요.' : '이미 지워졌거나 저장하지 못했어요.');
+    return ok;
+  }
+  // 저장(새로 또는 수정). 다른 탭이 그사이 고쳤으면 확인
+  function saveRv(edit, rec) {
+    if (edit.id) {
+      var fresh = (RV.read(false) || RV.data).list.find(function (x) { return x.id === edit.id; });
+      if (!fresh) { if (!confirm('다른 탭에서 이 기록을 지웠어요.\n새 기록으로 저장할까요?')) return null; edit.id = null; }
+      else if (fresh.updatedAt !== edit.openedAt && !confirm('다른 탭에서 이 기록이 바뀌었어요.\n내 수정으로 저장할까요?')) return null;
+    }
+    var now = Date.now(), id = edit.id || newRvId(rec.kind);
+    var ok = RV.mutate(function (st) {
+      var x = st.list.find(function (k) { return k.id === id; });
+      if (x) { Object.keys(rec).forEach(function (k) { x[k] = rec[k]; }); x.updatedAt = now; }
+      else st.list.push(Object.assign({ id: id, createdAt: now, updatedAt: now }, rec));
+    });
+    if (!ok) { toast('저장하지 못했어요. 입력한 내용과 기존 기록은 그대로예요.'); return null; }
+    edit.id = id; edit.openedAt = now;
+    return id;
+  }
+
+  // ---- 답변 종합 ----
+  var sy = { id: null, openedAt: 0, refs: [], refAnswers: {}, question: '', built: false };
+  CHX.SYNTH_MODES.forEach(function (m) { var o = el('option', null, m.title); o.value = m.id; $('#syMode').appendChild(o); });
+  function resetSynth() {
+    sy = { id: null, openedAt: 0, refs: [], refAnswers: {}, question: '', built: false };
+    $('#syPrompt').value = ''; $('#syPreviewBox').classList.add('hidden'); $('#syAnswer').value = ''; $('#syMemo').value = ''; $('#syExtra').value = '';
+    $('#syAi').value = 'claude'; $('#syMode').value = CHX.SYNTH_MODES[0].id;
+    $('#syEditing').classList.add('hidden');
+  }
+  function renderSynthPick() {
+    var box = $('#syPick'); box.innerHTML = '';
+    var has = enabledKeys().filter(function (k) { return (state.answers[k] || '').trim(); });
+    has.forEach(function (k) {
+      var l = el('label', 'check-row'); var c = el('input'); c.type = 'checkbox'; c.id = 'syPick-' + k; c.checked = state.unpick.indexOf(k) < 0;
+      c.addEventListener('change', function () { setPick(k, c.checked); });
+      l.appendChild(c); l.appendChild(el('span', null, AIS[k].name + ' 답변 (' + countText(state.answers[k]) + ')')); box.appendChild(l);
+    });
+    $('#syEmpty').classList.toggle('hidden', has.length > 0);
+    $('#syBuild').disabled = !has.length;
+  }
+  function renderSynth() {
+    renderSynthPick();
+    var list = rvList('synth'), ul = $('#syList'); ul.innerHTML = '';
+    list.forEach(function (r, i) {
+      ul.appendChild(rvItem(r, '#' + (list.length - i) + ' ' + synthTitle(r.mode),
+        function () { openSynth(r.id); },
+        function () { copyText(r.answer).then(function (ok) { toast(ok ? '✅ 종합 답변을 복사했어요.' : '복사에 실패했어요.'); }); },
+        function () { if (removeRv(r.id, '이 종합 결과')) { if (sy.id === r.id) resetSynth(); renderSynth(); } }));
+    });
+    $('#syCount').textContent = list.length + '개';
+    $('#syListEmpty').classList.toggle('hidden', list.length > 0);
+  }
+  $('#syBuild').addEventListener('click', function () {
+    var pk = pickedKeys();
+    if (!pk.length) { toast('종합할 답변을 1개 이상 고르세요.'); return; }
+    var text = CHX.buildSynthPrompt(rvChannel(), { mode: $('#syMode').value, question: state.question, topic: rvTopic(), extra: $('#syExtra').value,
+      answers: pk.map(function (k) { return { name: AIS[k].name, text: state.answers[k] }; }) });
+    sy.refs = pk.slice(); sy.refAnswers = {}; pk.forEach(function (k) { sy.refAnswers[k] = state.answers[k]; });
+    sy.question = state.question; sy.built = true;
+    sy.id = null; sy.openedAt = 0; $('#syEditing').classList.add('hidden'); $('#syAnswer').value = ''; $('#syMemo').value = '';
+    $('#syPrompt').value = text; $('#syPromptCount').textContent = countText(text);
+    $('#syPreviewBox').classList.remove('hidden');
+    toast('🧩 종합 요청 질문을 만들었어요. 확인·수정한 뒤 보낼 AI를 고르세요.');
+  });
+  $('#syPrompt').addEventListener('input', function () { $('#syPromptCount').textContent = countText(this.value); });
+  $$('[data-sy-open]').forEach(function (b) { b.addEventListener('click', function () {
+    var t = $('#syPrompt').value; if (!t.trim()) { toast('종합 요청 질문이 비어 있어요.'); return; }
+    $('#syAi').value = b.dataset.syOpen; openAI(b.dataset.syOpen, t);
+  }); });
+  $('#syCopy').addEventListener('click', function () { var t = $('#syPrompt').value; if (t.trim()) copyText(t).then(function (ok) { toast(ok ? '✅ 종합 요청 질문을 복사했어요.' : '복사에 실패했어요.'); }); });
+  $('#syPaste').addEventListener('click', function () { pasteInto($('#syAnswer')); });
+  $('#syNew').addEventListener('click', function () { resetSynth(); toast('새 종합 결과를 작성해요.'); });
+  $('#sySave').addEventListener('click', function () {
+    var answer = $('#syAnswer').value;
+    if (!answer.trim()) { toast('AI에서 받은 종합 답변을 붙여넣으세요.'); return; }
+    if (!sy.built && !sy.id) { // 질문을 만들지 않고 붙여넣은 경우: 지금 고른 답변을 참고 답변으로 기록
+      sy.refs = pickedKeys(); sy.refAnswers = {}; sy.refs.forEach(function (k) { sy.refAnswers[k] = state.answers[k]; }); sy.question = state.question;
+    }
+    ensureRid();
+    var id = saveRv(sy, Object.assign({ kind: 'synth', scope: rvScope(), ai: $('#syAi').value, mode: $('#syMode').value, question: sy.question,
+      refs: sy.refs, refAnswers: sy.refAnswers, prompt: $('#syPrompt').value, answer: answer, memo: $('#syMemo').value }, rvMeta()));
+    if (!id) return;
+    toast('💾 종합 결과를 저장했어요. 원본 AI 답변은 그대로예요.');
+    showEditing('#syEditing', '종합 결과를 저장했어요. 고친 뒤 다시 저장하면 이 기록이 수정돼요.');
+    renderSynth(); afterReviewChange();
+  });
+  function showEditing(sel, msg) { $(sel).textContent = 'ℹ️ ' + msg; $(sel).classList.remove('hidden'); }
+  function openSynth(id) {
+    var r = RV.find(id); if (!r) return;
+    sy = { id: r.id, openedAt: r.updatedAt, refs: r.refs.slice(), refAnswers: JSON.parse(JSON.stringify(r.refAnswers)), question: r.question, built: true };
+    $('#syMode').value = r.mode; $('#syAi').value = r.ai; $('#syAnswer').value = r.answer; $('#syMemo').value = r.memo;
+    $('#syPrompt').value = r.prompt; $('#syPromptCount').textContent = countText(r.prompt);
+    $('#syPreviewBox').classList.toggle('hidden', !r.prompt);
+    showEditing('#syEditing', '저장된 종합 결과(' + synthTitle(r.mode) + ', ' + formatDate(r.createdAt) + ')를 열었어요. 참고한 답변: ' + (r.refs.map(function (k) { return AIS[k].name; }).join(', ') || '없음') + '. 고친 뒤 저장하면 이 기록만 바뀌어요.');
+    try { $('#syAnswer').scrollIntoView({ block: 'center' }); } catch (e) { /* 무시 */ }
+  }
+
+  // ---- 사실 검증 요청 ----
+  var ck = { id: null, openedAt: 0, target: '', label: '', text: '', question: '', built: false };
+  function resetCheck() {
+    ck = { id: null, openedAt: 0, target: '', label: '', text: '', question: '', built: false };
+    $('#ckPrompt').value = ''; $('#ckPreviewBox').classList.add('hidden'); $('#ckAnswer').value = ''; $('#ckMemo').value = ''; $('#ckExtra').value = ''; $('#ckCustom').value = '';
+    $('#ckAi').value = 'claude'; $('#ckEditing').classList.add('hidden');
+  }
+  function checkTargets() {
+    var out = [];
+    if ((state.question || '').trim()) out.push({ id: 'question', label: '원래 질문', text: state.question });
+    enabledKeys().forEach(function (k) { if ((state.answers[k] || '').trim()) out.push({ id: 'ans-' + k, label: AIS[k].name + ' 답변', text: state.answers[k] }); });
+    rvList('synth').forEach(function (r) { out.push({ id: 'synth-' + r.id, label: '종합 결과: ' + synthTitle(r.mode) + ' (' + formatDate(r.createdAt) + ')', text: r.answer }); });
+    out.push({ id: 'custom', label: '직접 입력', text: '' });
+    return out;
+  }
+  function renderCheck() {
+    var sel = $('#ckTarget'), keep = sel.value;
+    sel.innerHTML = '';
+    checkTargets().forEach(function (t) { var o = el('option', null, t.label); o.value = t.id; sel.appendChild(o); });
+    if ($('option[value="' + keep + '"]', sel)) sel.value = keep;
+    $('#ckCustom').classList.toggle('hidden', sel.value !== 'custom');
+    var list = rvList('check'), ul = $('#ckList'); ul.innerHTML = '';
+    list.forEach(function (r, i) {
+      ul.appendChild(rvItem(r, '#' + (list.length - i) + ' ' + (r.targetLabel || '검증 결과'),
+        function () { openCheck(r.id); },
+        function () { copyText(r.answer).then(function (ok) { toast(ok ? '✅ 검증 결과를 복사했어요.' : '복사에 실패했어요.'); }); },
+        function () { if (removeRv(r.id, '이 검증 결과')) { if (ck.id === r.id) resetCheck(); renderCheck(); } }));
+    });
+    $('#ckCount').textContent = list.length + '개';
+    $('#ckListEmpty').classList.toggle('hidden', list.length > 0);
+  }
+  $('#ckTarget').addEventListener('change', function () { $('#ckCustom').classList.toggle('hidden', this.value !== 'custom'); });
+  $('#ckBuild').addEventListener('click', function () {
+    var t = checkTargets().find(function (x) { return x.id === $('#ckTarget').value; });
+    if (!t) return;
+    var text = t.id === 'custom' ? $('#ckCustom').value : t.text;
+    if (!text.trim()) { toast(t.id === 'custom' ? '검증할 내용을 입력하세요.' : '검증할 내용이 비어 있어요.'); return; }
+    var prompt = CHX.buildCheckPrompt(rvChannel(), { label: t.label, text: text, question: t.id === 'question' ? '' : state.question, extra: $('#ckExtra').value });
+    ck = { id: null, openedAt: 0, target: t.id.replace(/^synth-.*/, 'synth'), label: t.label, text: text, question: state.question, built: true };
+    $('#ckEditing').classList.add('hidden'); $('#ckAnswer').value = ''; $('#ckMemo').value = '';
+    $('#ckPrompt').value = prompt; $('#ckPromptCount').textContent = countText(prompt);
+    $('#ckPreviewBox').classList.remove('hidden');
+    toast('✅ 검증 요청 질문을 만들었어요. 확인·수정한 뒤 보낼 AI를 고르세요.');
+  });
+  $('#ckPrompt').addEventListener('input', function () { $('#ckPromptCount').textContent = countText(this.value); });
+  $$('[data-ck-open]').forEach(function (b) { b.addEventListener('click', function () {
+    var t = $('#ckPrompt').value; if (!t.trim()) { toast('검증 요청 질문이 비어 있어요.'); return; }
+    $('#ckAi').value = b.dataset.ckOpen; openAI(b.dataset.ckOpen, t);
+  }); });
+  $('#ckCopy').addEventListener('click', function () { var t = $('#ckPrompt').value; if (t.trim()) copyText(t).then(function (ok) { toast(ok ? '✅ 검증 요청 질문을 복사했어요.' : '복사에 실패했어요.'); }); });
+  $('#ckPaste').addEventListener('click', function () { pasteInto($('#ckAnswer')); });
+  $('#ckNew').addEventListener('click', function () { resetCheck(); toast('새 검증 결과를 작성해요.'); });
+  $('#ckToSources').addEventListener('click', function () { showRv('sources'); });
+  $('#ckSave').addEventListener('click', function () {
+    var answer = $('#ckAnswer').value;
+    if (!answer.trim()) { toast('AI에서 받은 검증 결과를 붙여넣으세요.'); return; }
+    if (!ck.built && !ck.id) {
+      var t = checkTargets().find(function (x) { return x.id === $('#ckTarget').value; }) || { id: 'custom', label: '직접 입력', text: '' };
+      ck.target = t.id.replace(/^synth-.*/, 'synth'); ck.label = t.label; ck.text = t.id === 'custom' ? $('#ckCustom').value : t.text; ck.question = state.question;
+    }
+    ensureRid();
+    var id = saveRv(ck, Object.assign({ kind: 'check', scope: rvScope(), ai: $('#ckAi').value, target: ck.target, targetLabel: ck.label, targetText: ck.text,
+      question: ck.question, prompt: $('#ckPrompt').value, answer: answer, memo: $('#ckMemo').value }, rvMeta()));
+    if (!id) return;
+    toast('💾 검증 결과를 저장했어요. (참고용 · 사실로 확정되지 않아요)');
+    showEditing('#ckEditing', '검증 결과를 저장했어요. 고친 뒤 다시 저장하면 이 기록이 수정돼요.');
+    renderCheck(); afterReviewChange();
+  });
+  function openCheck(id) {
+    var r = RV.find(id); if (!r) return;
+    ck = { id: r.id, openedAt: r.updatedAt, target: r.target, label: r.targetLabel, text: r.targetText, question: r.question, built: true };
+    $('#ckAi').value = r.ai; $('#ckAnswer').value = r.answer; $('#ckMemo').value = r.memo;
+    $('#ckPrompt').value = r.prompt; $('#ckPromptCount').textContent = countText(r.prompt);
+    $('#ckPreviewBox').classList.toggle('hidden', !r.prompt);
+    showEditing('#ckEditing', '저장된 검증 결과(' + (r.targetLabel || '검증') + ', ' + formatDate(r.createdAt) + ')를 열었어요. 고친 뒤 저장하면 이 기록만 바뀌어요.');
+    try { $('#ckAnswer').scrollIntoView({ block: 'center' }); } catch (e) { /* 무시 */ }
+  }
+
+  // ---- 출처 관리 (모두 사용자가 직접 입력·확인) ----
+  function safeUrl(u) { return /^https?:\/\/[^\s]+$/i.test(u || '') ? u : ''; }
+  function renderSources() {
+    var list = rvList('source'), ul = $('#srcList'); ul.innerHTML = '';
+    var cnt = { unchecked: 0, needs: 0, verified: 0, fix: 0 };
+    list.forEach(function (r) {
+      cnt[r.status]++;
+      var li = el('li', 'rv-item src-item'); li.dataset.rv = r.id;
+      var head = el('div', 'src-head');
+      head.appendChild(el('span', 'src-st st-' + r.status, SRC_ST[r.status]));
+      head.appendChild(el('b', 'rv-title', r.claim.trim() || r.title.trim() || '(주장 없음)'));
+      li.appendChild(head);
+      var info = [r.title.trim() ? '자료: ' + r.title.trim() : '', r.org.trim() ? '기관: ' + r.org.trim() : '', r.published ? '발표 ' + r.published : '', r.checkedAt ? '확인 ' + r.checkedAt : ''].filter(Boolean).join(' · ');
+      if (info) li.appendChild(el('span', 'rv-meta', info));
+      if (r.url) {
+        var u = safeUrl(r.url);
+        if (u) { var a = el('a', 'src-url', r.url); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.appendChild(a); }
+        else li.appendChild(el('span', 'src-url bad', r.url + ' (주소 형식 확인 필요)'));
+      }
+      if (r.content.trim()) li.appendChild(el('span', 'rv-preview', '검증 내용: ' + shorten(r.content, 120)));
+      if (r.memo.trim()) li.appendChild(el('span', 'rv-preview', '메모: ' + shorten(r.memo, 80)));
+      var row = el('div', 'row');
+      row.appendChild(makeBtn('✏️ 수정', 'btn sm src-edit', function () { editSource(r.id); }));
+      row.appendChild(makeBtn('🗑️ 삭제', 'btn sm danger src-del', function () { if (removeRv(r.id, '이 출처')) { renderSources(); afterReviewChange(); } }));
+      li.appendChild(row);
+      ul.appendChild(li);
+    });
+    $('#srcCount').textContent = list.length + '개';
+    $('#srcStats').textContent = list.length ? SRC_ST_IDS.map(function (k) { return SRC_ST[k] + ' ' + cnt[k]; }).join(' · ') : '';
+    $('#srcEmpty').classList.toggle('hidden', list.length > 0);
+  }
+  function todayStr() { var d = new Date(); function p(n) { return n < 10 ? '0' + n : '' + n; } return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  function editSource(id) {
+    var r = id ? RV.find(id) : null;
+    var edit = { id: r ? r.id : null, openedAt: r ? r.updatedAt : 0 };
+    var body = [], f = {};
+    function field(key, label, type, val, extra) {
+      var l = el('label', 'field-label', label); l.htmlFor = 'src-' + key; body.push(l);
+      var inp = el(type === 'area' ? 'textarea' : 'input', 'text-input');
+      inp.id = 'src-' + key;
+      if (type === 'area') inp.rows = 3; else inp.type = type;
+      inp.value = val || '';
+      if (extra) Object.keys(extra).forEach(function (k) { inp.setAttribute(k, extra[k]); });
+      body.push(inp); f[key] = inp;
+    }
+    field('claim', '확인할 주장', 'area', r && r.claim, { maxlength: '2000', placeholder: '예) 기초연금은 만 65세 이상이 받을 수 있다' });
+    field('title', '자료 제목', 'text', r && r.title, { maxlength: '300' });
+    field('org', '출처 기관', 'text', r && r.org, { maxlength: '200', placeholder: '예) 보건복지부' });
+    field('url', '출처 URL', 'url', r && r.url, { maxlength: '2000', placeholder: 'https://', inputmode: 'url' });
+    field('published', '자료 발표 날짜', 'date', r && r.published);
+    field('checkedAt', '확인 날짜', 'date', r && r.checkedAt);
+    field('content', '검증 내용', 'area', r && r.content, { maxlength: '20000', placeholder: '자료에서 직접 확인한 내용' });
+    field('memo', '메모', 'area', r && r.memo, { maxlength: '20000' });
+    body.push(el('p', 'field-label', '검증 상태'));
+    var stBox = el('div', 'check-list'); stBox.id = 'srcStatus';
+    var cur = r ? r.status : 'unchecked';
+    SRC_ST_IDS.forEach(function (k) {
+      var l = el('label', 'check-row'); var c = el('input'); c.type = 'radio'; c.name = 'srcSt'; c.id = 'srcSt-' + k; c.value = k; c.checked = k === cur;
+      l.appendChild(c); l.appendChild(el('span', null, SRC_ST[k] + (k === 'verified' ? ' (직접 확인한 경우에만)' : ''))); stBox.appendChild(l);
+    });
+    body.push(stBox);
+    body.push(el('p', 'hint small', '⚠️ AI가 알려 준 출처나 URL은 그대로 믿지 말고, 직접 열어 내용을 확인하세요. 앱은 출처를 자동으로 확인하지 않아요.'));
+    showModal({ title: r ? '✏️ 출처 수정' : '📚 출처 추가', body: body, actions: [
+      { id: 'srcSave', label: '저장', cls: 'btn primary', onClick: function () {
+        var v = {}; Object.keys(f).forEach(function (k) { v[k] = f[k].value; });
+        v.url = v.url.trim();
+        if (!(v.claim.trim() || v.title.trim() || v.url)) { toast('확인할 주장, 자료 제목, URL 중 하나는 입력하세요.'); return false; }
+        if (v.url && !safeUrl(v.url)) { toast('URL은 http:// 또는 https://로 시작해야 해요.'); return false; }
+        var stEl = $('#srcStatus input:checked'); var status = stEl ? stEl.value : 'unchecked';
+        if (status === 'verified' && cur !== 'verified') {
+          if (!confirm('출처를 직접 열어 내용을 확인했나요?\nAI가 알려 준 출처는 틀리거나 없는 자료일 수 있어요.\n직접 확인한 경우에만 ‘출처 확인 완료’로 저장하세요.')) return false;
+          if (!v.checkedAt) v.checkedAt = todayStr();
+        }
+        ensureRid();
+        var rec = Object.assign({ kind: 'source', scope: r ? r.scope : rvScope(), claim: v.claim, title: v.title, org: v.org, url: v.url, published: v.published, checkedAt: v.checkedAt, content: v.content, memo: v.memo, status: status }, r ? { projectName: r.projectName, channel: r.channel } : rvMeta());
+        var saved = saveRv(edit, rec);
+        if (!saved) return false;
+        toast('💾 출처를 저장했어요. (상태: ' + SRC_ST[status] + ')');
+        renderSources(); afterReviewChange();
+      } },
+      { id: 'srcCancel', label: '취소', cls: 'btn ghost' }] });
+  }
+  $('#srcAdd').addEventListener('click', function () { editSource(null); });
+
+  function afterReviewChange() {
+    if (currentTab === 'compare') renderReview();
+    if (currentTab === 'project') renderProject();
+  }
+  // 프로젝트 화면: 이 단계의 종합·검증·출처 수
+  function reviewCount(scope) {
+    var n = { synth: 0, check: 0, source: 0, verified: 0 };
+    RV.data.list.forEach(function (r) { if (r.scope === scope) { n[r.kind]++; if (r.kind === 'source' && r.status === 'verified') n.verified++; } });
+    return n;
+  }
+  // 맞춤 질문에 넣을 이전 단계의 종합·검증·출처
+  function reviewRefText(scope, src) {
+    if (src === 'synth' || src === 'check') { var l = rvList(src, scope); return l.length ? l[0].answer : ''; }
+    if (src === 'sources') {
+      return rvList('source', scope).map(function (r) {
+        return '- [' + SRC_ST[r.status] + '] ' + [r.claim.trim(), r.title.trim(), r.org.trim(), r.url, r.published ? '발표 ' + r.published : ''].filter(Boolean).join(' / ') + (r.content.trim() ? '\n  확인 내용: ' + r.content.trim().replace(/\n/g, ' ') : '');
+      }).join('\n');
+    }
+    return '';
+  }
+  $('#pjSynth').addEventListener('click', function () { showRv('synth'); });
+  $('#pjCheck').addEventListener('click', function () { showRv('check'); });
+  $('#pjSources').addEventListener('click', function () { showRv('sources'); });
+
   // ---------- 다른 탭과 동기화 ----------
   // 다른 탭이 작성 내용을 저장했을 때
   //  · 이 탭에 고친 내용이 없으면 → 최신 내용을 그대로 불러옴
@@ -3579,6 +4042,7 @@
     }
     if (e.key === KEY_PROJECTS || e.key === null) { PJ.reload(); afterProjectChange(); }
     if (e.key === KEY_PROMPTS || e.key === null) { PR.reload(); afterPromptChange(); }
+    if (e.key === KEY_REVIEW || e.key === null) { RV.reload(); if (currentTab === 'compare' && rvPanel !== 'compare') { if (rvPanel === 'synth') renderSynth(); if (rvPanel === 'check') renderCheck(); if (rvPanel === 'sources') renderSources(); } if (currentTab === 'project') renderProject(); }
     if (e.key === KEY_TOPICS || e.key === null) {
       // 다른 탭에서 주제를 추가·수정·완료함 → 이 탭 화면에도 반영
       tpStore = readTopicStore(false) || tpStore;
