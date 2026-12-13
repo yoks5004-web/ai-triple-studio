@@ -1,319 +1,383 @@
 /* =========================================================
-   AI 트리플 스튜디오 2.0 - 콘텐츠 채널 정의 (데이터만, 동작 코드 없음)
-   · 채널별 제작 방향(rules)과 작업 4가지 기본 질문(tasks)
-   · 질문 안의 {주제} 는 채널 화면에서 입력한 주제로 바뀝니다.
-   · 앞으로 2단계(채널 규칙 저장)에서 사용자가 이 기본값을 수정할 수 있게 됩니다.
+   AI 트리플 스튜디오 2.0 - 콘텐츠 채널 기본값과 기본 질문 만들기
+   · 동작 코드(화면·저장)는 없고, 데이터와 "설정 → 질문" 변환 함수만 있습니다.
+   · 기본 채널 6개는 앱을 처음 열 때 한 번만 브라우저 저장소(ats.channels.v1)에
+     복사됩니다. 그 뒤로는 사용자가 앱 안에서 고친 설정이 쓰입니다.
+   · 새 채널은 앱 화면에서 추가하므로 이 파일을 고치거나 다시 배포할 필요가 없습니다.
    ========================================================= */
 (function () {
   'use strict';
 
-  // 모든 채널 공통: 사실 확인이 안 된 내용은 단정하지 않기
   var VERIFY_NOTE = '확실하지 않거나 확인이 필요한 내용은 단정하지 말고 문장 끝에 [확인 필요]라고 표시해 줘.';
+  var NO_FAKE_VERIFY = '직접 확인하지 못한 내용을 "검증 완료"나 "사실 확인됨"으로 표시하지 마.';
 
-  window.ATS_CHANNELS = [
+  var TASK_IDS = ['idea', 'research', 'script', 'title'];
+  var TASK_BASE = {
+    idea:     { icon: '💡', title: '주제 아이디어',    sub: '채널에 맞는 주제 10개 찾기' },
+    research: { icon: '🔎', title: '자료 조사',        sub: '핵심 내용·사실·주의점 정리' },
+    script:   { icon: '📝', title: '대본 초안',        sub: '채널 제작 규칙을 담은 대본' },
+    title:    { icon: '🏷️', title: '제목·썸네일 문구', sub: '눈에 띄는 제목과 썸네일 글씨' }
+  };
+  var FORMATS = { shorts: '쇼츠', long: '롱폼', audio: '오디오 드라마', other: '기타' };
+  var GENDERS = { all: '성별 무관', female: '여성 중심', male: '남성 중심' };
+  var MEDIA = {
+    both:  { label: '이미지·영상 모두 제작', rule: '장면마다 필요한 이미지와 영상 장면 설명을 함께 적어 줘.' },
+    image: { label: '이미지만 제작',         rule: '장면마다 필요한 이미지 설명을 함께 적어 줘.' },
+    video: { label: '영상만 제작',           rule: '장면마다 필요한 영상 장면 설명을 함께 적어 줘.' },
+    none:  { label: '제작 안 함 (음성·글 중심)', rule: '이미지·영상 없이 음성(내레이션)과 글 중심으로 써 줘.' }
+  };
+
+  // ---------- 기본 채널 6개 (1단계 제작 규칙을 그대로 옮김) ----------
+  var DEFAULTS = [
     {
-      id: 'senior-tips',
-      name: '시니어 생활꿀팁',
-      short: '시니어 생활꿀팁',
-      emoji: '🏡',
+      id: 'senior-tips', name: '시니어 생활꿀팁', emoji: '🏡', color: '#16a34a',
       desc: '50~70대가 바로 따라 할 수 있는 생활 정보를 쉽고 짧게',
-      verify: false,
-      rules: ['50~70대 대상', '약 50초', '초등학생도 이해하는 쉬운 설명'],
-      tasks: [
-        {
-          id: 'idea', icon: '💡', title: '주제 아이디어 10개', sub: '50~70대가 궁금해할 생활 꿀팁 찾기',
-          prompt: '너는 50~70대 시청자를 위한 유튜브 쇼츠 "시니어 생활꿀팁" 채널의 기획자야.\n' +
-            '주제 분야: {주제}\n\n' +
-            '50~70대가 일상에서 바로 따라 할 수 있는 생활 꿀팁 쇼츠 주제 10개를 제안해 줘.\n' +
-            '- 각 주제마다 한 줄 설명과 시청자가 얻는 이득을 적어 줘.\n' +
-            '- 약 50초 안에 설명할 수 있는 크기의 주제로 골라 줘.\n' +
-            '- 어려운 용어 없이 초등학생도 이해할 수 있는 말로 써 줘.'
-        },
-        {
-          id: 'research', icon: '🔎', title: '정보 정리·자료 조사', sub: '방법·준비물·주의점 정리',
-          prompt: '"시니어 생활꿀팁" 쇼츠를 만들기 위해 아래 주제를 정리해 줘.\n' +
-            '주제: {주제}\n\n' +
-            '1. 핵심 방법 (순서대로, 3단계 이내)\n' +
-            '2. 필요한 준비물\n' +
-            '3. 주의할 점과 흔한 실수\n' +
-            '4. 50~70대에게 특히 도움이 되는 이유\n\n' +
-            '초등학생도 이해할 수 있는 쉬운 말로 써 줘. ' + VERIFY_NOTE
-        },
-        {
-          id: 'script', icon: '📝', title: '영상 대본 초안 (약 50초)', sub: '50~70대 눈높이의 쉬운 말',
-          prompt: '"시니어 생활꿀팁" 채널의 유튜브 쇼츠 대본을 써 줘.\n' +
-            '주제: {주제}\n\n' +
-            '[제작 규칙]\n' +
-            '- 대상: 50~70대\n' +
-            '- 길이: 약 50초 (읽었을 때 약 250~300자)\n' +
-            '- 초등학생도 이해할 수 있는 쉬운 설명, 어려운 용어는 풀어서 설명\n' +
-            '- 구성: 첫 3초 관심 끌기 → 방법 → 주의점 → 마무리 한마디\n\n' +
-            VERIFY_NOTE
-        },
-        {
-          id: 'title', icon: '🏷️', title: '제목·썸네일 문구', sub: '어르신 눈에 쏙 들어오는 표현',
-          prompt: '"시니어 생활꿀팁" 쇼츠의 제목과 썸네일 문구를 만들어 줘.\n' +
-            '주제: {주제}\n\n' +
-            '- 제목 후보 5개 (30자 이내)\n' +
-            '- 썸네일 큰 글씨 문구 5개 (10자 이내)\n' +
-            '- 50~70대가 한눈에 이해하는 쉬운 말, 과장·낚시성 표현은 피하기'
-        }
-      ]
+      age: '50~70대', gender: '', field: '생활꿀팁',
+      purpose: '50~70대가 일상에서 바로 따라 할 수 있는 생활 꿀팁 전달',
+      format: 'shorts', formatOther: '', length: '약 50초 (읽었을 때 약 250~300자)',
+      tone: '초등학생도 이해할 수 있는 쉬운 설명, 어려운 용어는 풀어서 설명',
+      structure: '첫 3초 관심 끌기 → 방법 → 주의점 → 마무리 한마디',
+      subtitle: '', shooting: '', media: '', mustInclude: '', forbidden: '', lastLine: '',
+      verify: false, warning: '', descRule: '', hashtagRule: '', custom: '',
+      topicLabel: '주제',
+      highlights: '초등학생도 이해하는 쉬운 설명',
+      tasks: {
+        idea: { title: '주제 아이디어 10개', sub: '50~70대가 궁금해할 생활 꿀팁 찾기', label: '주제 분야',
+          note: '50~70대가 일상에서 바로 따라 할 수 있는 생활 꿀팁 쇼츠 주제 10개를 제안해 줘.\n각 주제마다 한 줄 설명과 시청자가 얻는 이득을 적어 줘.\n약 50초 안에 설명할 수 있는 크기의 주제로 골라 줘.\n어려운 용어 없이 초등학생도 이해할 수 있는 말로 써 줘.' },
+        research: { title: '정보 정리·자료 조사', sub: '방법·준비물·주의점 정리',
+          note: '1. 핵심 방법 (순서대로, 3단계 이내)\n2. 필요한 준비물\n3. 주의할 점과 흔한 실수\n4. 50~70대에게 특히 도움이 되는 이유\n초등학생도 이해할 수 있는 쉬운 말로 써 줘. ' + VERIFY_NOTE },
+        script: { title: '영상 대본 초안 (약 50초)', sub: '50~70대 눈높이의 쉬운 말', note: VERIFY_NOTE },
+        title: { title: '제목·썸네일 문구', sub: '어르신 눈에 쏙 들어오는 표현',
+          note: '제목 후보 5개 (30자 이내)\n썸네일 큰 글씨 문구 5개 (10자 이내)\n50~70대가 한눈에 이해하는 쉬운 말, 과장·낚시성 표현은 피하기' }
+      }
     },
     {
-      id: 'senior-policy',
-      name: '시니어 정부 정책·지원금',
-      short: '정부 정책·지원금',
-      emoji: '🏛️',
+      id: 'senior-policy', name: '시니어 정부 정책·지원금', emoji: '🏛️', color: '#2563eb',
       desc: '시니어 대상 정부 정책과 지원금을 정확하고 쉽게',
+      age: '시니어', gender: '', field: '정부 정책·지원금',
+      purpose: '시니어가 받을 수 있는 정부 정책·지원금을 정확하고 쉽게 안내',
+      format: 'shorts', formatOther: '', length: '약 50초 (읽었을 때 약 250~300자)',
+      tone: '쉬운 말, 과장 금지',
+      structure: '관심 끌기 → 누가 받을 수 있나 → 얼마/무엇을 → 신청 방법 → 공식 확인처 안내',
+      subtitle: '', shooting: '', media: '', mustInclude: '',
+      forbidden: '"무조건", "누구나" 같은 과장 표현', lastLine: '',
       verify: true,
       warning: '금액·나이 기준·신청 기간은 AI가 틀리거나 오래된 정보를 줄 수 있어요. 정부24·복지로·해당 부처 보도자료 등 최신 공식 자료로 꼭 확인하고, 확정된 정책과 예정 정책을 구분하세요.',
-      rules: ['약 50초', '최신 공식 자료 확인 필수', '확정·예정 정책 구분'],
-      tasks: [
-        {
-          id: 'idea', icon: '💡', title: '주제 아이디어 10개', sub: '시니어가 받을 수 있는 정책·지원금 찾기',
-          prompt: '너는 시니어 대상 유튜브 쇼츠 "시니어 정부 정책·지원금" 채널의 기획자야.\n' +
-            '관심 분야: {주제}\n\n' +
-            '시니어가 알면 도움이 되는 정부 정책·지원금 쇼츠 주제 10개를 제안해 줘.\n' +
-            '- 각 주제마다 [확정] 또는 [예정]을 표시해 줘. (이미 시행 중이거나 확정 발표된 것 = 확정, 계획·검토·국회 논의 중 = 예정)\n' +
-            '- 담당 기관과 공식 확인처(정부24, 복지로, 해당 부처 등)를 함께 적어 줘.\n' +
-            '- ' + VERIFY_NOTE
-        },
-        {
-          id: 'research', icon: '🔎', title: '제도 정리·자료 조사', sub: '대상·금액·신청 방법·확정/예정 구분',
-          prompt: '아래 정책·지원금을 쇼츠 제작용으로 정리해 줘.\n' +
-            '정책/지원금: {주제}\n\n' +
-            '1. 상태: [확정] 또는 [예정] (근거와 발표 시점 포함)\n' +
-            '2. 지원 대상과 나이·소득 기준\n' +
-            '3. 지원 금액 또는 내용\n' +
-            '4. 신청 방법·기간·필요 서류\n' +
-            '5. 담당 기관과 공식 확인처 (기관명, 사이트 이름)\n' +
-            '6. 주의할 점\n\n' +
-            '최신 공식 자료 기준으로 답하고, 기준 날짜를 밝혀 줘. 수치나 기준이 확실하지 않으면 추측하지 말고 [확인 필요]라고 표시해 줘.'
-        },
-        {
-          id: 'script', icon: '📝', title: '영상 대본 초안 (약 50초)', sub: '확정·예정을 구분한 정확한 안내',
-          prompt: '"시니어 정부 정책·지원금" 채널의 유튜브 쇼츠 대본을 써 줘.\n' +
-            '정책/지원금: {주제}\n\n' +
-            '[제작 규칙]\n' +
-            '- 길이: 약 50초 (읽었을 때 약 250~300자)\n' +
-            '- 최신 공식 자료에 근거한 내용만 사용\n' +
-            '- 확정된 정책과 예정 정책을 대본 안에서 분명하게 구분 (예정이면 "~할 예정입니다", "확정되면")\n' +
-            '- 구성: 관심 끌기 → 누가 받을 수 있나 → 얼마/무엇을 → 신청 방법 → 공식 확인처 안내\n' +
-            '- 쉬운 말, 과장 금지\n\n' +
-            '대본 아래에 사용한 공식 출처(기관명, 자료 이름, 발표일)를 따로 적어 줘. 확인되지 않은 수치는 [확인 필요]로 표시해 줘.'
-        },
-        {
-          id: 'title', icon: '🏷️', title: '제목·썸네일 문구', sub: '정확하면서 눈에 띄는 표현',
-          prompt: '"시니어 정부 정책·지원금" 쇼츠의 제목과 썸네일 문구를 만들어 줘.\n' +
-            '정책/지원금: {주제}\n\n' +
-            '- 제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n' +
-            '- 예정 정책이면 확정된 것처럼 보이는 표현을 쓰지 말 것\n' +
-            '- "무조건", "누구나" 같은 과장 표현 금지'
-        }
-      ]
+      descRule: '', hashtagRule: '',
+      custom: '최신 공식 자료에 근거한 내용만 사용\n확정된 정책과 예정 정책을 분명하게 구분 (예정이면 "~할 예정입니다", "확정되면")',
+      topicLabel: '정책/지원금',
+      highlights: '최신 공식 자료 확인 필수\n확정·예정 정책 구분',
+      tasks: {
+        idea: { title: '주제 아이디어 10개', sub: '시니어가 받을 수 있는 정책·지원금 찾기', label: '관심 분야',
+          note: '시니어가 알면 도움이 되는 정부 정책·지원금 쇼츠 주제 10개를 제안해 줘.\n각 주제마다 [확정] 또는 [예정]을 표시해 줘. (이미 시행 중이거나 확정 발표된 것 = 확정, 계획·검토·국회 논의 중 = 예정)\n담당 기관과 공식 확인처(정부24, 복지로, 해당 부처 등)를 함께 적어 줘.' },
+        research: { title: '제도 정리·자료 조사', sub: '대상·금액·신청 방법·확정/예정 구분',
+          note: '1. 상태: [확정] 또는 [예정] (근거와 발표 시점 포함)\n2. 지원 대상과 나이·소득 기준\n3. 지원 금액 또는 내용\n4. 신청 방법·기간·필요 서류\n5. 담당 기관과 공식 확인처 (기관명, 사이트 이름)\n6. 주의할 점\n최신 공식 자료 기준으로 답하고, 기준 날짜를 밝혀 줘. 수치나 기준이 확실하지 않으면 추측하지 말고 [확인 필요]라고 표시해 줘.' },
+        script: { title: '영상 대본 초안 (약 50초)', sub: '확정·예정을 구분한 정확한 안내',
+          note: '대본 아래에 사용한 공식 출처(기관명, 자료 이름, 발표일)를 따로 적어 줘. 확인되지 않은 수치는 [확인 필요]로 표시해 줘.' },
+        title: { title: '제목·썸네일 문구', sub: '정확하면서 눈에 띄는 표현',
+          note: '제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n예정 정책이면 확정된 것처럼 보이는 표현을 쓰지 말 것\n"무조건", "누구나" 같은 과장 표현 금지' }
+      }
     },
     {
-      id: 'salary-lab',
-      name: '월급연구소 경제사전',
-      short: '월급연구소 경제사전',
-      emoji: '💰',
+      id: 'salary-lab', name: '월급연구소 경제사전', emoji: '💰', color: '#ca8a04',
       desc: '20~30대 직장인을 위한 쉽고 재미있는 경제용어 설명',
+      age: '20~30대 직장인', gender: '', field: '경제용어',
+      purpose: '20~30대 직장인이 꼭 알아야 할 경제용어를 쉽고 재미있게 설명',
+      format: 'shorts', formatOther: '', length: '50~60초 (읽었을 때 약 280~350자)',
+      tone: '쉽고 재미있는 경제용어 설명 (일상 비유 활용)',
+      structure: '', subtitle: '', shooting: '', media: '', mustInclude: '', forbidden: '',
+      lastLine: '쇼츠포멧 : 3번',
       verify: true,
       warning: '수치·통계·제도 내용은 AI가 틀릴 수 있어요. 한국은행·통계청·금융위원회 등 공식 자료로 꼭 확인하세요.',
-      rules: ['20~30대 직장인 대상', '50~60초', '쉽고 재미있게', '사실 검증 필수', '마지막 줄: 쇼츠포멧 : 3번'],
-      tasks: [
-        {
-          id: 'idea', icon: '💡', title: '경제용어 아이디어 10개', sub: '직장인이 꼭 알아야 할 용어 찾기',
-          prompt: '너는 20~30대 직장인을 위한 유튜브 쇼츠 "월급연구소 경제사전" 채널의 기획자야.\n' +
-            '관심 분야: {주제}\n\n' +
-            '20~30대 직장인이 꼭 알아야 하지만 헷갈려하는 경제용어 10개를 제안해 줘.\n' +
-            '- 각 용어마다 한 줄 쉬운 뜻과 "월급·생활과 어떻게 연결되는지" 적어 줘.\n' +
-            '- 50~60초 안에 재미있게 설명할 수 있는 용어로 골라 줘.'
-        },
-        {
-          id: 'research', icon: '🔎', title: '용어 정리·사실 확인', sub: '정확한 뜻·예시·흔한 오해',
-          prompt: '"월급연구소 경제사전" 쇼츠를 위해 아래 경제용어를 정리해 줘.\n' +
-            '용어: {주제}\n\n' +
-            '1. 정확한 뜻 (교과서 정의)\n' +
-            '2. 20~30대 직장인 눈높이의 쉬운 설명\n' +
-            '3. 월급·생활 속 예시 1~2개\n' +
-            '4. 흔한 오해\n' +
-            '5. 관련 수치나 제도가 있다면 출처(기관명, 기준 시점)\n\n' +
-            VERIFY_NOTE
-        },
-        {
-          id: 'script', icon: '📝', title: '영상 대본 초안 (50~60초)', sub: '쉽고 재미있게, 마지막 줄 고정',
-          prompt: '"월급연구소 경제사전" 채널의 유튜브 쇼츠 대본을 써 줘.\n' +
-            '용어: {주제}\n\n' +
-            '[제작 규칙]\n' +
-            '- 대상: 20~30대 직장인\n' +
-            '- 길이: 50~60초 (읽었을 때 약 280~350자)\n' +
-            '- 쉽고 재미있는 경제용어 설명 (일상 비유 활용)\n' +
-            '- 사실에 근거한 내용만 사용\n' +
-            '- 대본의 마지막 줄은 반드시 다음 문구 그대로: 쇼츠포멧 : 3번\n' +
-            '- 출처·메모·[확인 필요] 설명은 대본 앞에 따로 적고, 대본은 위 고정 문구로 끝내 줘.\n\n' +
-            VERIFY_NOTE
-        },
-        {
-          id: 'title', icon: '🏷️', title: '제목·썸네일 문구', sub: '직장인이 클릭하고 싶은 표현',
-          prompt: '"월급연구소 경제사전" 쇼츠의 제목과 썸네일 문구를 만들어 줘.\n' +
-            '용어: {주제}\n\n' +
-            '- 제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n' +
-            '- 20~30대 직장인의 월급·지출·투자 고민과 연결\n' +
-            '- 재미있되 사실과 다른 과장은 금지'
-        }
-      ]
+      descRule: '', hashtagRule: '', custom: '',
+      topicLabel: '용어',
+      highlights: '쉽고 재미있게',
+      tasks: {
+        idea: { title: '경제용어 아이디어 10개', sub: '직장인이 꼭 알아야 할 용어 찾기', label: '관심 분야',
+          note: '20~30대 직장인이 꼭 알아야 하지만 헷갈려하는 경제용어 10개를 제안해 줘.\n각 용어마다 한 줄 쉬운 뜻과 "월급·생활과 어떻게 연결되는지" 적어 줘.\n50~60초 안에 재미있게 설명할 수 있는 용어로 골라 줘.' },
+        research: { title: '용어 정리·사실 확인', sub: '정확한 뜻·예시·흔한 오해',
+          note: '1. 정확한 뜻 (교과서 정의)\n2. 20~30대 직장인 눈높이의 쉬운 설명\n3. 월급·생활 속 예시 1~2개\n4. 흔한 오해\n5. 관련 수치나 제도가 있다면 출처(기관명, 기준 시점)' },
+        script: { title: '영상 대본 초안 (50~60초)', sub: '쉽고 재미있게, 마지막 줄 고정', note: '' },
+        title: { title: '제목·썸네일 문구', sub: '직장인이 클릭하고 싶은 표현',
+          note: '제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n20~30대 직장인의 월급·지출·투자 고민과 연결\n재미있되 사실과 다른 과장은 금지' }
+      }
     },
     {
-      id: 'cooking-shorts',
-      name: '요리 쇼츠',
-      short: '요리 쇼츠',
-      emoji: '🍳',
+      id: 'cooking-shorts', name: '요리 쇼츠', emoji: '🍳', color: '#ea580c',
       desc: '전 연령이 따라 하는 5분 이내 초간단 요리',
-      verify: false,
-      rules: ['전 연령층 대상', '약 50초', '5분 이내 조리', '촬영 지시: [영상 · 정항공샷 90도]', '마지막 줄: 포멧 : 요리'],
-      tasks: [
-        {
-          id: 'idea', icon: '💡', title: '요리 아이디어 10개', sub: '5분 이내로 만드는 요리 찾기',
-          prompt: '너는 유튜브 "요리 쇼츠" 채널의 기획자야.\n' +
-            '재료/분야: {주제}\n\n' +
-            '전 연령층이 따라 할 수 있고 5분 이내에 조리할 수 있는 요리 10개를 제안해 줘.\n' +
-            '- 각 요리마다 주재료, 예상 조리 시간, 한 줄 매력 포인트를 적어 줘.\n' +
-            '- 조리 시간이 5분을 넘는 요리는 제외해 줘.'
-        },
-        {
-          id: 'research', icon: '🔎', title: '레시피 정리', sub: '재료·순서·조리 시간 확인',
-          prompt: '"요리 쇼츠" 제작을 위해 아래 요리의 레시피를 정리해 줘.\n' +
-            '요리: {주제}\n\n' +
-            '1. 재료와 분량 (1~2인분)\n' +
-            '2. 조리 순서 (단계별, 각 단계 예상 시간)\n' +
-            '3. 총 조리 시간 (5분 이내인지 확인)\n' +
-            '4. 맛을 살리는 팁과 주의점\n\n' +
-            '5분을 넘으면 5분 안에 끝나도록 바꾼 방법도 알려 줘.'
-        },
-        {
-          id: 'script', icon: '📝', title: '영상 대본 초안 (약 50초)', sub: '촬영 지시 포함, 마지막 줄 고정',
-          prompt: '"요리 쇼츠" 채널의 유튜브 쇼츠 대본을 써 줘.\n' +
-            '요리: {주제}\n\n' +
-            '[제작 규칙]\n' +
-            '- 대상: 전 연령층\n' +
-            '- 길이: 약 50초 (내레이션 약 250~300자)\n' +
-            '- 5분 이내로 조리 가능한 요리\n' +
-            '- 모든 촬영 지시는 반드시 다음 표기 그대로: [영상 · 정항공샷 90도]\n' +
-            '- 장면마다 촬영 지시 → 내레이션 순서로 작성\n' +
-            '- 대본의 마지막 줄은 반드시 다음 문구 그대로: 포멧 : 요리\n' +
-            '- 재료 목록·메모 등 대본 밖의 내용은 대본 앞에 따로 적고, 대본은 위 고정 문구로 끝내 줘.'
-        },
-        {
-          id: 'title', icon: '🏷️', title: '제목·썸네일 문구', sub: '먹고 싶어지는 짧은 표현',
-          prompt: '"요리 쇼츠"의 제목과 썸네일 문구를 만들어 줘.\n' +
-            '요리: {주제}\n\n' +
-            '- 제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n' +
-            '- "5분", "초간단"처럼 빠르고 쉬운 느낌을 살리되 실제 조리 시간과 맞게'
-        }
-      ]
+      age: '전 연령층', gender: '', field: '요리',
+      purpose: '전 연령층이 따라 할 수 있는 5분 이내 초간단 요리 소개',
+      format: 'shorts', formatOther: '', length: '약 50초 (내레이션 약 250~300자)',
+      tone: '',
+      structure: '장면마다 촬영 지시 → 내레이션 순서로 작성',
+      subtitle: '',
+      shooting: '모든 촬영 지시는 반드시 다음 표기 그대로: [영상 · 정항공샷 90도]',
+      media: '', mustInclude: '', forbidden: '',
+      lastLine: '포멧 : 요리',
+      verify: false, warning: '', descRule: '', hashtagRule: '',
+      custom: '5분 이내로 조리 가능한 요리',
+      topicLabel: '요리',
+      highlights: '5분 이내 조리\n촬영 지시: [영상 · 정항공샷 90도]',
+      tasks: {
+        idea: { title: '요리 아이디어 10개', sub: '5분 이내로 만드는 요리 찾기', label: '재료/분야',
+          note: '전 연령층이 따라 할 수 있고 5분 이내에 조리할 수 있는 요리 10개를 제안해 줘.\n각 요리마다 주재료, 예상 조리 시간, 한 줄 매력 포인트를 적어 줘.\n조리 시간이 5분을 넘는 요리는 제외해 줘.' },
+        research: { title: '레시피 정리', sub: '재료·순서·조리 시간 확인',
+          note: '1. 재료와 분량 (1~2인분)\n2. 조리 순서 (단계별, 각 단계 예상 시간)\n3. 총 조리 시간 (5분 이내인지 확인)\n4. 맛을 살리는 팁과 주의점\n5분을 넘으면 5분 안에 끝나도록 바꾼 방법도 알려 줘.' },
+        script: { title: '영상 대본 초안 (약 50초)', sub: '촬영 지시 포함, 마지막 줄 고정', note: '' },
+        title: { title: '제목·썸네일 문구', sub: '먹고 싶어지는 짧은 표현',
+          note: '제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n"5분", "초간단"처럼 빠르고 쉬운 느낌을 살리되 실제 조리 시간과 맞게' }
+      }
     },
     {
-      id: 'history-shorts',
-      name: '역사 쇼츠',
-      short: '역사 쇼츠',
-      emoji: '📜',
+      id: 'history-shorts', name: '역사 쇼츠', emoji: '📜', color: '#9333ea',
       desc: '전 연령이 빠져드는 역사 한 장면, 5단계 구성',
+      age: '전 연령층', gender: '', field: '역사',
+      purpose: '전 연령층이 흥미를 느낄 역사 한 장면을 사실에 근거해 전달',
+      format: 'shorts', formatOther: '', length: '40~50초 (읽었을 때 약 200~280자)',
+      tone: '',
+      structure: '반드시 5단계 구성으로, 각 단계에 제목을 붙여 줘:\n  1) 후킹  2) 배경  3) 전개  4) 정리  5) 엔딩',
+      subtitle: '', shooting: '', media: '', mustInclude: '', forbidden: '', lastLine: '',
       verify: true,
       warning: '연도·인물·사건 내용은 AI가 틀리거나 지어낼 수 있어요. 국사편찬위원회·한국민족문화대백과사전 등 신뢰할 수 있는 자료로 꼭 확인하세요.',
-      rules: ['전 연령층 대상', '40~50초', '후킹·배경·전개·정리·엔딩', '역사적 사실 검증 필수'],
-      tasks: [
-        {
-          id: 'idea', icon: '💡', title: '역사 주제 아이디어 10개', sub: '흥미로운 역사 한 장면 찾기',
-          prompt: '너는 유튜브 "역사 쇼츠" 채널의 기획자야.\n' +
-            '시대/분야: {주제}\n\n' +
-            '전 연령층이 흥미를 느낄 역사 쇼츠 주제 10개를 제안해 줘.\n' +
-            '- 각 주제마다 시대, 핵심 인물/사건, 첫 3초 후킹 문장을 적어 줘.\n' +
-            '- 역사적 사실로 확인되는 이야기만 골라 주고, 야사·전설이면 [야사] 또는 [전설]이라고 표시해 줘.'
-        },
-        {
-          id: 'research', icon: '🔎', title: '사실 정리·자료 조사', sub: '연도·인물·사건 확인',
-          prompt: '"역사 쇼츠" 제작을 위해 아래 주제의 역사적 사실을 정리해 줘.\n' +
-            '주제: {주제}\n\n' +
-            '1. 시대와 정확한 연도\n' +
-            '2. 관련 인물\n' +
-            '3. 사건의 배경, 전개, 결과\n' +
-            '4. 정사(기록)로 확인되는 내용과 야사·속설 구분\n' +
-            '5. 참고할 수 있는 자료(사료 이름, 기관)\n\n' +
-            VERIFY_NOTE
-        },
-        {
-          id: 'script', icon: '📝', title: '영상 대본 초안 (40~50초)', sub: '후킹 → 배경 → 전개 → 정리 → 엔딩',
-          prompt: '"역사 쇼츠" 채널의 유튜브 쇼츠 대본을 써 줘.\n' +
-            '주제: {주제}\n\n' +
-            '[제작 규칙]\n' +
-            '- 대상: 전 연령층\n' +
-            '- 길이: 40~50초 (읽었을 때 약 200~280자)\n' +
-            '- 반드시 5단계 구성으로, 각 단계에 제목을 붙여 줘:\n' +
-            '  1) 후킹  2) 배경  3) 전개  4) 정리  5) 엔딩\n' +
-            '- 역사적 사실에 근거한 내용만 사용, 야사·속설은 그렇다고 밝히기\n\n' +
-            VERIFY_NOTE
-        },
-        {
-          id: 'title', icon: '🏷️', title: '제목·썸네일 문구', sub: '궁금증을 부르는 표현',
-          prompt: '"역사 쇼츠"의 제목과 썸네일 문구를 만들어 줘.\n' +
-            '주제: {주제}\n\n' +
-            '- 제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n' +
-            '- 궁금증을 부르되 역사적 사실을 왜곡하는 표현은 금지'
-        }
-      ]
+      descRule: '', hashtagRule: '',
+      custom: '역사적 사실에 근거한 내용만 사용, 야사·속설은 그렇다고 밝히기',
+      topicLabel: '주제',
+      highlights: '후킹·배경·전개·정리·엔딩\n역사적 사실 검증 필수',
+      tasks: {
+        idea: { title: '역사 주제 아이디어 10개', sub: '흥미로운 역사 한 장면 찾기', label: '시대/분야',
+          note: '전 연령층이 흥미를 느낄 역사 쇼츠 주제 10개를 제안해 줘.\n각 주제마다 시대, 핵심 인물/사건, 첫 3초 후킹 문장을 적어 줘.\n역사적 사실로 확인되는 이야기만 골라 주고, 야사·전설이면 [야사] 또는 [전설]이라고 표시해 줘.' },
+        research: { title: '사실 정리·자료 조사', sub: '연도·인물·사건 확인',
+          note: '1. 시대와 정확한 연도\n2. 관련 인물\n3. 사건의 배경, 전개, 결과\n4. 정사(기록)로 확인되는 내용과 야사·속설 구분\n5. 참고할 수 있는 자료(사료 이름, 기관)' },
+        script: { title: '영상 대본 초안 (40~50초)', sub: '후킹 → 배경 → 전개 → 정리 → 엔딩', note: '' },
+        title: { title: '제목·썸네일 문구', sub: '궁금증을 부르는 표현',
+          note: '제목 후보 5개 (30자 이내), 썸네일 문구 5개 (10자 이내)\n궁금증을 부르되 역사적 사실을 왜곡하는 표현은 금지' }
+      }
     },
     {
-      id: 'audio-drama',
-      name: '오디오 드라마',
-      short: '오디오 드라마',
-      emoji: '🎧',
+      id: 'audio-drama', name: '오디오 드라마', emoji: '🎧', color: '#db2777',
       desc: '50~65세 여성 중심, 현실 가족 갈등과 통쾌한 반전',
-      verify: false,
-      rules: ['50~65세 여성 중심', '현실 가족 갈등 + 통쾌한 반전', '약 50분 낭독 분량', '인물별 대사·내레이션·지문', '완결본 먼저 → 승인 후 분할'],
-      tasks: [
-        {
-          id: 'idea', icon: '💡', title: '줄거리 아이디어 10개', sub: '공감 가는 가족 갈등과 반전',
-          prompt: '너는 50~65세 여성 청취자를 위한 "오디오 드라마" 작가야.\n' +
-            '소재/분위기: {주제}\n\n' +
-            '현실적인 가족 갈등과 통쾌한 반전이 있는 오디오 드라마 줄거리 아이디어 10개를 제안해 줘.\n' +
-            '- 각 아이디어마다 제목, 주요 인물, 갈등 요약(2~3줄), 통쾌한 반전 포인트를 적어 줘.\n' +
-            '- 약 50분 낭독 분량으로 풀어낼 수 있는 규모로 골라 줘.'
-        },
-        {
-          id: 'research', icon: '🧩', title: '인물·전체 구성 설계', sub: '등장인물과 완결 줄거리',
-          prompt: '아래 오디오 드라마의 인물과 전체 구성을 설계해 줘.\n' +
-            '작품/줄거리: {주제}\n\n' +
-            '1. 등장인물 (이름, 나이, 성격, 말투, 관계)\n' +
-            '2. 처음부터 결말까지 완결된 전체 줄거리\n' +
-            '3. 장면 구성표 (장면 번호, 장소, 등장인물, 핵심 사건, 예상 낭독 시간) - 합계 약 50분\n' +
-            '4. 갈등이 쌓이는 지점과 통쾌한 반전 지점\n\n' +
-            '대상: 50~65세 여성, 현실적인 가족 갈등과 통쾌한 반전.'
-        },
-        {
-          id: 'script', icon: '📝', title: '전체 완결본 대본', sub: '먼저 완결본 → 승인 후 분할 제작',
-          prompt: '"오디오 드라마" 대본을 써 줘.\n' +
-            '작품/줄거리: {주제}\n\n' +
-            '[제작 규칙]\n' +
-            '- 대상: 50~65세 여성 중심\n' +
-            '- 현실적인 가족 갈등과 통쾌한 반전\n' +
-            '- 목표: 약 50분 낭독 분량\n' +
-            '- 등장인물별 대사, 내레이션, 지문을 모두 포함\n' +
-            '  표기 예) 내레이션: …  /  [지문] …  /  인물이름: "대사"\n' +
-            '- 진행 방식: 먼저 처음부터 결말까지 이어지는 전체 완결본을 작성해 줘.\n' +
-            '  내가 완결본을 승인하면 그다음에 회차(부분)별로 나누어 자세히 다시 쓸 거야.\n' +
-            '  한 번에 다 쓰기 어려우면 어디까지 썼는지 밝히고, "계속"이라고 하면 이어서 써 줘.\n' +
-            '- 완결본을 끝까지 쓴 뒤에는 멈추고 내 승인을 기다려 줘. 승인 전에는 회차별 분할본을 쓰지 마.'
-        },
-        {
-          id: 'title', icon: '🏷️', title: '제목·썸네일 문구', sub: '사연이 궁금해지는 표현',
-          prompt: '"오디오 드라마"의 제목과 썸네일 문구를 만들어 줘.\n' +
-            '작품/줄거리: {주제}\n\n' +
-            '- 제목 후보 5개 (40자 이내), 썸네일 문구 5개 (12자 이내)\n' +
-            '- 50~65세 여성이 공감할 가족 갈등과 반전을 암시하되 결말은 드러내지 않기'
-        }
-      ]
+      age: '50~65세', gender: 'female', field: '가족 이야기 오디오 드라마',
+      purpose: '현실적인 가족 갈등과 통쾌한 반전으로 공감과 통쾌함 전달',
+      format: 'audio', formatOther: '', length: '약 50분 낭독 분량',
+      tone: '',
+      structure: '등장인물별 대사, 내레이션, 지문을 모두 포함\n  표기 예) 내레이션: …  /  [지문] …  /  인물이름: "대사"',
+      subtitle: '', shooting: '', media: '', mustInclude: '', forbidden: '', lastLine: '',
+      verify: false, warning: '', descRule: '', hashtagRule: '',
+      custom: '현실적인 가족 갈등과 통쾌한 반전\n전체 완결본 먼저 작성 → 사용자 승인 → 회차별 분할 제작',
+      topicLabel: '작품/줄거리',
+      highlights: '현실 가족 갈등 + 통쾌한 반전\n인물별 대사·내레이션·지문\n전체 완결본 먼저 작성 → 사용자 승인 → 회차별 분할 제작',
+      tasks: {
+        idea: { title: '줄거리 아이디어 10개', sub: '공감 가는 가족 갈등과 반전', label: '소재/분위기',
+          note: '현실적인 가족 갈등과 통쾌한 반전이 있는 오디오 드라마 줄거리 아이디어 10개를 제안해 줘.\n각 아이디어마다 제목, 주요 인물, 갈등 요약(2~3줄), 통쾌한 반전 포인트를 적어 줘.\n약 50분 낭독 분량으로 풀어낼 수 있는 규모로 골라 줘.' },
+        research: { icon: '🧩', title: '인물·전체 구성 설계', sub: '등장인물과 완결 줄거리',
+          note: '1. 등장인물 (이름, 나이, 성격, 말투, 관계)\n2. 처음부터 결말까지 완결된 전체 줄거리\n3. 장면 구성표 (장면 번호, 장소, 등장인물, 핵심 사건, 예상 낭독 시간) - 합계 약 50분\n4. 갈등이 쌓이는 지점과 통쾌한 반전 지점' },
+        script: { title: '전체 완결본 대본', sub: '먼저 완결본 → 승인 후 분할 제작',
+          note: '진행 방식: 먼저 처음부터 결말까지 이어지는 전체 완결본을 작성해 줘.\n  내가 완결본을 승인하면 그다음에 회차(부분)별로 나누어 자세히 다시 쓸 거야.\n  한 번에 다 쓰기 어려우면 어디까지 썼는지 밝히고, "계속"이라고 하면 이어서 써 줘.\n완결본을 끝까지 쓴 뒤에는 멈추고 내 승인을 기다려 줘. 승인 전에는 회차별 분할본을 쓰지 마.' },
+        title: { title: '제목·썸네일 문구', sub: '사연이 궁금해지는 표현',
+          note: '제목 후보 5개 (40자 이내), 썸네일 문구 5개 (12자 이내)\n50~65세 여성이 공감할 가족 갈등과 반전을 암시하되 결말은 드러내지 않기' }
+      }
     }
   ];
+
+  // ---------- 설정 → 기본 질문 ----------
+  function s(v) { return typeof v === 'string' ? v.trim() : ''; }
+  function rawLines(v) { return (typeof v === 'string' ? v : '').split(/\r?\n/).filter(function (l) { return l.trim(); }); }
+  // 한 줄을 목록 형태로: 번호(1.)·들여쓰기·'-'는 그대로, 나머지는 '- '를 붙임
+  function bullet(line) {
+    if (/^\s+\S/.test(line)) return '  ' + line.trim();
+    var t = line.trim();
+    if (/^(\d+[.)]|-)\s/.test(t)) return t;
+    return '- ' + t;
+  }
+  // "이름: 값" (값이 여러 줄이면 다음 줄부터 들여쓰기)
+  function labeled(label, value) {
+    var ls = rawLines(value);
+    if (!ls.length) return [];
+    var out = ['- ' + label + ': ' + ls[0].trim()];
+    for (var i = 1; i < ls.length; i++) out.push('  ' + ls[i].trim());
+    return out;
+  }
+  function formatLabel(ch) {
+    if (ch.format === 'other') return s(ch.formatOther) || '';
+    return FORMATS[ch.format] || '';
+  }
+  function formatWord(ch) {
+    if (ch.format === 'shorts') return '유튜브 쇼츠';
+    if (ch.format === 'audio') return '오디오 드라마';
+    if (ch.format === 'other' && s(ch.formatOther)) return s(ch.formatOther);
+    return '유튜브 영상';
+  }
+  function audience(ch) {
+    return [s(ch.age), GENDERS[ch.gender] || ''].filter(Boolean).join(' ');
+  }
+  function taskOf(ch, id) { return (ch && ch.tasks && ch.tasks[id]) || {}; }
+  function topicLabel(ch) { return s(ch.topicLabel) || '주제'; }
+
+  function infoBlock(ch, full) {
+    var out = [];
+    if (full) out = out.concat(labeled('채널 설명', ch.desc));
+    out = out.concat(labeled('콘텐츠 분야', ch.field));
+    if (full) out = out.concat(labeled('제작 목적', ch.purpose));
+    out = out.concat(labeled('대상', audience(ch)));
+    out = out.concat(labeled('영상 유형', formatLabel(ch)));
+    out = out.concat(labeled('영상 길이', ch.length));
+    return out.length ? ['[채널 정보]'].concat(out) : [];
+  }
+  function quoteList(v) {
+    return rawLines(v).map(function (l) { return l.trim(); }).join(' / ');
+  }
+  function customLines(ch) { return rawLines(ch.custom).map(bullet); }
+  function noteLines(ch, id) { return rawLines(taskOf(ch, id).note).map(bullet); }
+  function verifyBlock(ch) {
+    if (!ch.verify) return [];
+    return ['[사실 검증]', '- 사실에 근거한 내용만 사용해 줘.', '- ' + VERIFY_NOTE, '- ' + NO_FAKE_VERIFY];
+  }
+  function section(title, lines) { return lines.length ? [title].concat(lines) : []; }
+  function join(blocks) {
+    return blocks.filter(function (b) { return b.length; }).map(function (b) { return b.join('\n'); }).join('\n\n');
+  }
+
+  function buildPrompt(ch, taskId, topic) {
+    if (!ch || TASK_IDS.indexOf(taskId) < 0) return '';
+    var name = s(ch.name) || '새 채널';
+    var word = formatWord(ch);
+    var label = topicLabel(ch);
+    var t = taskOf(ch, taskId);
+    var tp = typeof topic === 'string' && topic.trim() ? topic.trim() : '[주제]';
+    var forbidden = quoteList(ch.forbidden) ? ['- 다음 표현은 쓰지 마: ' + quoteList(ch.forbidden)] : [];
+
+    if (taskId === 'idea') {
+      var notes = noteLines(ch, 'idea');
+      // 추가 지시에 '몇 개 제안' 요청이 이미 있으면 공통 요청 문장은 넣지 않음
+      var req = /제안|\d+\s*개/.test(s(taskOf(ch, 'idea').note)) ? [] : ['"' + name + '" 채널에 맞는 ' + word + ' 주제 아이디어 10개를 제안해 줘.'];
+      if (!notes.length) {
+        notes = ['- 각 주제마다 한 줄 설명과 시청자가 얻는 이득을 적어 줘.'];
+        if (s(ch.length)) notes.push('- ' + s(ch.length).replace(/\s*\(.*\)$/, '') + ' 안에 다룰 수 있는 크기의 주제로 골라 줘.');
+      }
+      return join([
+        ['너는 "' + name + '" 채널의 ' + word + ' 기획자야.', (s(t.label) || label + ' 방향') + ': ' + tp],
+        infoBlock(ch, true),
+        ['[요청]'].concat(req, notes),
+        section('[지켜야 할 규칙]', customLines(ch).concat(forbidden)),
+        verifyBlock(ch)
+      ]);
+    }
+
+    if (taskId === 'research') {
+      var audio = ch.format === 'audio';
+      var head = audio
+        ? '"' + name + '" 작품의 인물과 전체 구성을 설계해 줘.'
+        : '"' + name + '" 채널의 ' + word + '를 만들기 위해 아래 내용을 조사하고 정리해 줘.';
+      var items = noteLines(ch, 'research');
+      if (!items.length) {
+        items = audio
+          ? ['1. 등장인물 (이름, 나이, 성격, 말투, 관계)', '2. 처음부터 결말까지 완결된 전체 줄거리', '3. 장면 구성표 (장면 번호, 장소, 등장인물, 핵심 사건, 예상 낭독 시간)', '4. 갈등이 쌓이는 지점과 반전 지점']
+          : ['1. 핵심 내용 요약', '2. 시청자가 꼭 알아야 할 사실과 수치 (출처·기준 시점 포함)', '3. 흔한 오해나 주의할 점', '4. 영상에 쓸 만한 예시·사례'];
+      }
+      return join([
+        [head, label + ': ' + tp],
+        infoBlock(ch, false),
+        ['[정리할 내용]'].concat(items),
+        section('[지켜야 할 규칙]', customLines(ch)),
+        verifyBlock(ch)
+      ]);
+    }
+
+    if (taskId === 'script') {
+      var rules = []
+        .concat(labeled('내레이션 말투', ch.tone))
+        .concat(labeled('대본 구성', ch.structure))
+        .concat(labeled('자막', ch.subtitle))
+        .concat(labeled('촬영 방법', ch.shooting))
+        .concat(MEDIA[ch.media] ? ['- 이미지·영상: ' + MEDIA[ch.media].rule] : [])
+        .concat(quoteList(ch.mustInclude) ? ['- 다음 문구를 대본에 반드시 그대로 넣어 줘: ' + quoteList(ch.mustInclude)] : [])
+        .concat(forbidden)
+        .concat(customLines(ch))
+        .concat(noteLines(ch, 'script'));
+      var last = s(ch.lastLine);
+      if (last) {
+        rules.push('- 대본의 마지막 줄은 반드시 다음 문구 그대로: ' + last);
+        rules.push('- 출처·재료 목록·메모·[확인 필요] 설명 등 대본 밖의 내용은 대본 앞에 따로 적고, 대본은 위 고정 문구로 끝내 줘.');
+      }
+      return join([
+        ['"' + name + '" 채널의 ' + word + ' 대본을 써 줘.', label + ': ' + tp],
+        infoBlock(ch, true),
+        section('[제작 규칙]', rules),
+        verifyBlock(ch)
+      ]);
+    }
+
+    // title
+    var want = noteLines(ch, 'title');
+    if (!want.length) want = ['- 제목 후보 5개 (30자 이내)', '- 썸네일 큰 글씨 문구 5개 (10자 이내)', '- 과장·낚시성 표현은 피하기'];
+    if (s(ch.descRule)) want = want.concat(labeled('영상 설명란 초안도 써 줘. 설명란 규칙', ch.descRule));
+    if (s(ch.hashtagRule)) want = want.concat(labeled('해시태그도 제안해 줘. 해시태그 규칙', ch.hashtagRule));
+    want = want.concat(forbidden);
+    if (ch.verify) want.push('- 확인되지 않은 내용을 사실처럼 단정하는 표현은 쓰지 마.');
+    return join([
+      ['"' + name + '" 채널 ' + word + '의 제목과 썸네일 문구를 만들어 줘.', label + ': ' + tp],
+      infoBlock(ch, false),
+      ['[요청]'].concat(want),
+      section('[지켜야 할 규칙]', customLines(ch))
+    ]);
+  }
+
+  // 채널 화면의 작업 4가지 (이름·설명)
+  function taskList(ch) {
+    return TASK_IDS.map(function (id) {
+      var t = taskOf(ch, id);
+      var base = TASK_BASE[id];
+      var title = s(t.title) || base.title;
+      var sub = s(t.sub);
+      if (!sub) {
+        if (id === 'script' && s(ch.length)) sub = '길이: ' + s(ch.length).replace(/\s*\(.*\)$/, '');
+        else if (id === 'research' && ch.format === 'audio') sub = '등장인물과 완결 줄거리';
+        else sub = base.sub;
+      }
+      return { id: id, icon: s(t.icon) || base.icon, title: title, sub: sub };
+    });
+  }
+
+  // 채널 화면의 핵심 포인트 표시
+  function ruleChips(ch) {
+    var out = [];
+    var aud = audience(ch);
+    if (aud) out.push(ch.gender ? aud : aud + ' 대상');
+    if (formatLabel(ch)) out.push(formatLabel(ch));
+    if (s(ch.length)) out.push(s(ch.length).replace(/\s*\(.*\)$/, ''));
+    if (ch.verify) out.push('사실 검증 필수');
+    if (s(ch.lastLine)) out.push('마지막 줄: ' + s(ch.lastLine));
+    rawLines(ch.highlights).forEach(function (l) { if (out.indexOf(l.trim()) < 0) out.push(l.trim()); });
+    return out;
+  }
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  window.ATS_CH = {
+    VERSION: 1,
+    VERIFY_NOTE: VERIFY_NOTE,
+    TASK_IDS: TASK_IDS.slice(),
+    TASK_BASE: TASK_BASE,
+    FORMATS: FORMATS,
+    GENDERS: GENDERS,
+    MEDIA: MEDIA,
+    defaults: function () { return clone(DEFAULTS); },
+    defaultById: function (id) {
+      for (var i = 0; i < DEFAULTS.length; i++) if (DEFAULTS[i].id === id) return clone(DEFAULTS[i]);
+      return null;
+    },
+    buildPrompt: buildPrompt,
+    taskList: taskList,
+    ruleChips: ruleChips,
+    formatLabel: formatLabel
+  };
+
+  // 1단계와 같은 모양의 기본 채널 목록 (기본값 확인·호환용, 화면은 ATS_CH 사용)
+  window.ATS_CHANNELS = DEFAULTS.map(function (c) {
+    return {
+      id: c.id, name: c.name, short: c.name, emoji: c.emoji, desc: c.desc, verify: c.verify,
+      warning: c.warning || undefined, rules: ruleChips(c),
+      tasks: taskList(c).map(function (t) { return { id: t.id, icon: t.icon, title: t.title, sub: t.sub, prompt: buildPrompt(c, t.id, '{주제}') }; })
+    };
+  });
 })();

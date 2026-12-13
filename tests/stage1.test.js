@@ -27,6 +27,11 @@ async function open(ctx, hash = '') {
   await p.goto(BASE + hash); await p.waitForTimeout(300);
   return p;
 }
+// 백업 불러오기: 파일 선택 → 미리보기에서 '불러오기' → 결과 창 닫기 (2-1단계부터 미리보기 확인 단계가 있음)
+async function importFile(p, file) {
+  await p.setInputFiles('#importFile', file); await p.waitForTimeout(300);
+  for (let i = 0; i < 2; i++) { if (await p.isVisible('#modal')) { await p.click('#modalOk'); await p.waitForTimeout(250); } }
+}
 const clip = p => p.evaluate(() => navigator.clipboard.readText());
 const toast = p => p.textContent('#toast');
 const activeTab = p => p.$eval('.tab-panel.active', e => e.id);
@@ -43,9 +48,9 @@ const vis = (p, sel) => p.isVisible(sel);
   rec('앱 이름 유지', (await p.textContent('.brand h1')) === 'AI 트리플 스튜디오');
   const navs = await p.$$eval('.nav-btn', es => es.map(e => e.textContent.replace(/\d+/g, '').trim()));
   rec('하단 메뉴 4개(홈·질문·비교·저장함)', JSON.stringify(navs) === JSON.stringify(['🏠홈', '✍️질문', '⚖️비교', '🗂️저장함']), JSON.stringify(navs));
-  const cards = await p.$$eval('.ch-card .ch-name', es => es.map(e => e.textContent));
+  const cards = await p.$$eval('.ch-card:not(.ch-add) .ch-name', es => es.map(e => e.textContent));
   rec('채널 카드 6개', JSON.stringify(cards) === JSON.stringify(['시니어 생활꿀팁', '시니어 정부 정책·지원금', '월급연구소 경제사전', '요리 쇼츠', '역사 쇼츠', '오디오 드라마']), cards.join(','));
-  const verify = await p.$$eval('.ch-card', es => es.filter(e => e.querySelector('.verify-badge')).map(e => e.dataset.channel));
+  const verify = await p.$$eval('.ch-card:not(.ch-add)', es => es.filter(e => e.querySelector('.verify-badge')).map(e => e.dataset.channel));
   rec('검증 필수 표시: 정책·경제·역사', JSON.stringify(verify) === JSON.stringify(['senior-policy', 'salary-lab', 'history-shorts']), verify.join(','));
   rec('작성 중 내용 없으면 이어하기 숨김', !(await vis(p, '#resumeCard')));
   rec('저장 기록 없으면 최근 저장 안내', await vis(p, '#recentEmpty'));
@@ -210,11 +215,11 @@ const vis = (p, sel) => p.isVisible(sel);
   await p5.click('#nav-saved');
   await p5.evaluate(() => { localStorage.removeItem('ats.saved.v1'); });
   fs.writeFileSync(OUT + '/old-backup.json', JSON.stringify({ app: 'ai-triple-studio', version: 1, items: [{ id: 'b1', createdAt: 1765000000000, question: '백업 질문', answers: { claude: 'x' }, best: null, memo: '' }, { id: 'b2', createdAt: 1765000001000, question: '이상한 채널', answers: {}, channel: 'hack<script>', task: 'zzz' }] }));
-  await p5.setInputFiles('#importFile', OUT + '/old-backup.json'); await p5.waitForTimeout(250);
+  await importFile(p5, OUT + '/old-backup.json');
   const imp = await p5.evaluate(() => JSON.parse(localStorage.getItem('ats.saved.v1')));
   rec('1.x 백업 불러오기 + 잘못된 채널 값 제거', imp.length >= 2 && imp.find(i => i.id === 'b2').channel === undefined, (await toast(p5)));
   fs.copyFileSync(bp, OUT + '/s1-backup-copy.json');
-  await p5.setInputFiles('#importFile', OUT + '/s1-backup-copy.json'); await p5.waitForTimeout(250);
+  await importFile(p5, OUT + '/s1-backup-copy.json');
   rec('2.0 백업 불러오기 → 채널 유지', (await p5.evaluate(() => JSON.parse(localStorage.getItem('ats.saved.v1')))).some(i => i.channel === 'history-shorts'));
   rec('콘솔 오류 없음(호환성)', p5.errs.length === 0, p5.errs.join('/'));
   await ctx5.close();
@@ -224,7 +229,7 @@ const vis = (p, sel) => p.isVisible(sel);
   for (const [name, ua, expect] of [['삼성 인터넷', UA.samsung, '페이지 추가'], ['크롬', UA.chrome, '앱 설치'], ['네이버 앱', UA.naver, '바로가기만']]) {
     const c = await newCtx(b, { userAgent: ua });
     const pg = await open(c);
-    await pg.click('#installGuide summary');
+    await pg.click('#installToggle');
     const env = await pg.textContent('#installEnv');
     rec(`설치 안내 – ${name} 감지`, env.includes(expect), env);
     if (name === '네이버 앱') {
@@ -240,7 +245,7 @@ const vis = (p, sel) => p.isVisible(sel);
     const pg = await open(c);
     rec('설치 버튼은 기본 숨김', !(await vis(pg, '#installBtn')));
     await pg.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
-    await pg.click('#installGuide summary');
+    await pg.click('#installToggle');
     rec('설치 가능 신호 → 앱 설치 버튼 표시', await vis(pg, '#installBtn'));
     await pg.click('#installBtn'); await pg.waitForTimeout(100);
     rec('설치 버튼 → 설치 창 호출', await pg.evaluate(() => window.__prompted === true));
@@ -248,20 +253,20 @@ const vis = (p, sel) => p.isVisible(sel);
     const fc = await b.newContext({ viewport: { width: 360, height: 780 } });
     const fp = await fc.newPage(); const fe = []; fp.on('pageerror', e => fe.push(e.message));
     await fp.goto(fileUrl('')); await fp.waitForTimeout(200);
-    rec('file:// 열기: 홈·채널 동작, 설치 불가 안내', fe.length === 0 && (await fp.textContent('#installEnv')).includes('파일로 열어서') && (await fp.$$('.ch-card')).length === 6);
+    rec('file:// 열기: 홈·채널 동작, 설치 불가 안내', fe.length === 0 && (await fp.textContent('#installEnv')).includes('파일로 열어서') && (await fp.$$('.ch-card:not(.ch-add)')).length === 6);
     await fp.click('.ch-card[data-channel="audio-drama"]'); await fp.click('.task-btn[data-task="script"]');
     rec('file:// 템플릿 적용', (await fp.inputValue('#question')).includes('오디오 드라마'));
     await fc.close();
   }
 
-  // ---- 오프라인 (서비스 워커 v4) ----
+  // ---- 오프라인 (서비스 워커 v5) ----
   {
     const c = await newCtx(b);
     const pg = await open(c);
     await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForTimeout(400);
     const keys = await pg.evaluate(async () => (await caches.keys()));
-    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v4')).keys()).map(r => new URL(r.url).pathname));
-    rec('캐시 v4 + channels.js 포함', keys.includes('ai-triple-studio-v4') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
+    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v5')).keys()).map(r => new URL(r.url).pathname));
+    rec('캐시 v5 + channels.js 포함', keys.includes('ai-triple-studio-v5') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
     await c.setOffline(true);
     await pg.goto(BASE + '#channel/salary-lab'); await pg.waitForTimeout(300);
     rec('오프라인에서 채널 화면 열기', (await activeTab(pg)) === 'tab-channel');
@@ -296,7 +301,7 @@ const vis = (p, sel) => p.isVisible(sel);
     await pg.evaluate(() => window.scrollTo(0, 0));
     await pg.screenshot({ path: `${OUT}/s1-${w}-home.png` });
     await check('홈');
-    await pg.click('#installGuide summary');
+    await pg.click('#installToggle');
     await check('홈(안내 펼침)');
     await pg.screenshot({ path: `${OUT}/s1-${w}-home-full.png`, fullPage: true });
     await pg.evaluate(() => window.scrollTo(0, 0));
