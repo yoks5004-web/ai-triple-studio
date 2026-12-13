@@ -91,7 +91,7 @@ async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#moda
     rec('기존 저장 기록 유지', JSON.stringify((await stored(p, KEY_SAVED)).map(i => i.id)) === '["old1","old2"]');
     rec('기존 설정 유지', JSON.stringify(await stored(p, KEY_PREFS)) === JSON.stringify(oldPrefs));
     rec('홈에 채널 6개 + 새 채널 추가 카드', (await homeNames(p)).length === 6 && await p.isVisible('#chAddCard'));
-    rec('1단계 채널 기록 이름 표시 유지', (await p.textContent('.recent-list')).includes('역사 쇼츠'));
+    rec('1단계 채널 기록 이름 표시 유지', (await p.textContent('#recentList')).includes('역사 쇼츠'));
     const keysBefore = await p.evaluate(() => Object.keys(localStorage).sort().join(','));
     await p.reload(); await sleep(250);
     rec('다시 열어도 기본 채널을 또 등록하지 않음', (await chs(p)).length === 6 && (await stored(p, KEY_CH))._rev === st._rev);
