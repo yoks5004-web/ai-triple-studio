@@ -18,6 +18,17 @@
   var KEY_DRAFT = 'ats.draft.v1';
   var KEY_SAVED = 'ats.saved.v1';
   var KEY_PREFS = 'ats.prefs.v1';
+  var KEY_UNDO = 'ats.undo.v1'; // 템플릿 적용 직전의 작성 내용 (되돌리기용)
+
+  // 콘텐츠 채널 (js/channels.js)
+  var CHANNELS = Array.isArray(window.ATS_CHANNELS) ? window.ATS_CHANNELS : [];
+  var CH = {};
+  CHANNELS.forEach(function (c) { CH[c.id] = c; });
+  function findTask(ch, taskId) {
+    if (!ch) return null;
+    for (var i = 0; i < ch.tasks.length; i++) if (ch.tasks[i].id === taskId) return ch.tasks[i];
+    return null;
+  }
 
   // ---------- 상태 ----------
   var state = normalizeDraft(loadJSON(KEY_DRAFT, null));
@@ -27,7 +38,7 @@
   saved = saved.filter(function (s) { return s && typeof s === 'object' && s.id; });
 
   function newDraft() {
-    return { id: null, question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '' };
+    return { id: null, question: '', answers: { claude: '', chatgpt: '', gemini: '' }, best: null, memo: '', channel: null, task: null };
   }
 
   function str(v) { return typeof v === 'string' ? v : ''; }
@@ -40,6 +51,9 @@
     n.memo = str(d.memo);
     AI_KEYS.forEach(function (k) { n.answers[k] = str(d.answers && d.answers[k]); });
     n.best = AIS[d.best] ? d.best : null;
+    // 2.0: 어떤 채널·작업에서 시작했는지 (없으면 빠른 질문)
+    n.channel = CH[d.channel] ? d.channel : null;
+    n.task = n.channel && findTask(CH[n.channel], d.task) ? d.task : null;
     return n;
   }
 
@@ -292,27 +306,51 @@
   });
 
   // ---------- 탭 ----------
-  function showTab(name) {
+  var TABS = ['home', 'ask', 'compare', 'saved'];
+  var currentChannel = null;
+
+  // name: home | ask | compare | saved | channel
+  // push: true 이면 방문 기록을 남겨 휴대폰 '뒤로 가기'로 돌아올 수 있게 함 (채널 화면)
+  function showTab(name, push) {
+    if (name === 'channel' && !currentChannel) name = 'home';
     $$('.tab-panel').forEach(function (p) { p.classList.toggle('active', p.id === 'tab-' + name); });
+    var navName = name === 'channel' ? 'home' : name;
     $$('.nav-btn').forEach(function (b) {
-      var on = b.dataset.tab === name;
+      var on = b.dataset.tab === navName;
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    if (name === 'home') renderHome();
+    if (name === 'channel') renderChannel();
     if (name === 'compare') renderQuestionPreview();
     if (name === 'saved') renderSaved();
     window.scrollTo(0, 0);
-    if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+    var hash = name === 'channel' ? '#channel/' + currentChannel : '#' + name;
+    if (location.hash !== hash) {
+      if (push) history.pushState(null, '', hash);
+      else history.replaceState(null, '', hash);
+    }
   }
   $$('.nav-btn').forEach(function (b) {
     b.addEventListener('click', function () { showTab(b.dataset.tab); });
   });
+
+  // 주소(#...)로 화면 결정: 기존 #ask #compare #saved 즐겨찾기도 그대로 동작
+  function routeFromHash() {
+    var h = (location.hash || '').replace('#', '');
+    var m = /^channel\/([a-z0-9-]+)$/.exec(h);
+    if (m && CH[m[1]]) { currentChannel = m[1]; return 'channel'; }
+    return TABS.indexOf(h) >= 0 ? h : 'home';
+  }
+  window.addEventListener('popstate', function () { pushedChannel = false; showTab(routeFromHash()); });
 
   // ---------- 질문 ----------
   var qEl = $('#question');
   qEl.addEventListener('input', function () {
     state.question = qEl.value;
     $('#qCount').textContent = countText(qEl.value);
+    // 질문·답변을 모두 지우면 채널 연결도 해제 (빠른 질문으로 돌아감)
+    if (state.channel && !hasContent(state)) { state.channel = null; state.task = null; renderTaskLabel(); }
     saveDraft();
   });
 
@@ -355,7 +393,7 @@
   function applyEnabled() {
     AI_KEYS.forEach(function (k) {
       var on = isEnabled(k);
-      $$('[data-open="' + k + '"].open-btn').forEach(function (b) { b.classList.toggle('hidden', !on); });
+      $$('[data-open="' + k + '"]').forEach(function (b) { b.classList.toggle('hidden', !on); });
       var card = $('.answer-card[data-ai="' + k + '"]');
       if (card) card.classList.toggle('off', !on);
       var st = $('.st-btn[data-ai="' + k + '"]');
@@ -526,14 +564,24 @@
       question: state.question,
       answers: answers,
       best: state.best && isEnabled(state.best) ? state.best : null,
-      memo: state.memo
+      memo: state.memo,
+      channel: state.channel,
+      task: state.task
     };
+  }
+
+  function channelLabel(item) {
+    var ch = CH[item && item.channel];
+    if (!ch) return '';
+    var t = findTask(ch, item.task);
+    return ch.emoji + ' ' + ch.short + (t ? ' · ' + t.title : '');
   }
 
   function buildResultText(item) {
     var lines = [];
     lines.push('■ AI 답변 비교 결과');
     if (item.createdAt) lines.push('일시: ' + formatDate(item.createdAt));
+    if (channelLabel(item)) lines.push('채널: ' + channelLabel(item));
     lines.push('');
     lines.push('【질문】');
     lines.push((item.question || '').trim() || '(없음)');
@@ -587,6 +635,7 @@
       best: r.best,
       memo: r.memo
     };
+    if (r.channel) { item.channel = r.channel; if (r.task) item.task = r.task; }
     var before = saved.slice();
     var idx = saved.findIndex(function (s) { return s.id === item.id; });
     if (idx >= 0) {
@@ -607,6 +656,7 @@
   $('#newSession').addEventListener('click', function () {
     if (hasContent(state) && !confirm('현재 작성 중인 내용을 비우고 새로 시작할까요?\n(저장하지 않은 내용은 사라집니다)')) return;
     state = newDraft();
+    clearUndo();
     fillForm();
     saveJSON(KEY_DRAFT, state);
     showTab('ask');
@@ -627,6 +677,14 @@
     renderBest();
     updateBadge();
     renderQuestionPreview();
+    renderTaskLabel();
+  }
+
+  function renderTaskLabel() {
+    var el = $('#taskLabel');
+    var label = channelLabel(state);
+    el.className = 'task-label' + (label ? ' ch-' + state.channel : ' hidden');
+    el.textContent = label;
   }
 
   // ---------- 저장함 ----------
@@ -662,6 +720,13 @@
       var title = document.createElement('div');
       title.className = 'title';
       title.textContent = (s.question || '').trim() || '(질문 없음)';
+      var chl = channelLabel(s);
+      if (chl) {
+        var chTag = document.createElement('div');
+        chTag.className = 'saved-ch ch-' + s.channel;
+        chTag.textContent = chl;
+        li.appendChild(chTag);
+      }
 
       var tags = document.createElement('div');
       tags.className = 'tags';
@@ -681,7 +746,7 @@
       }));
       row.appendChild(makeBtn('삭제', 'btn sm danger', function () { deleteItem(s.id); }));
 
-      li.appendChild(meta); li.appendChild(title); li.appendChild(tags); li.appendChild(row);
+      li.insertBefore(meta, li.firstChild); li.appendChild(title); li.appendChild(tags); li.appendChild(row);
       list.appendChild(li);
     });
   }
@@ -773,6 +838,7 @@
             best: d.best,
             memo: d.memo
           };
+          if (d.channel) { item.channel = d.channel; if (d.task) item.task = d.task; }
           if (toTime(s.updatedAt)) item.updatedAt = toTime(s.updatedAt);
           saved.push(item);
           ids[item.id] = true;
@@ -790,9 +856,233 @@
     reader.readAsText(file);
   });
 
+
+  // =========================================================
+  // 2.0 홈 화면 · 채널 화면
+  // =========================================================
+  function shorten(text, n) {
+    var t = (text || '').replace(/\s+/g, ' ').trim();
+    return t.length > n ? t.slice(0, n) + '…' : t;
+  }
+
+  // 채널 카드 (한 번만 생성)
+  (function buildChannelGrid() {
+    var grid = $('#channelGrid');
+    CHANNELS.forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ch-card ch-' + c.id;
+      b.dataset.channel = c.id;
+      var em = document.createElement('span'); em.className = 'ch-emoji'; em.textContent = c.emoji; em.setAttribute('aria-hidden', 'true');
+      var nm = document.createElement('span'); nm.className = 'ch-name'; nm.textContent = c.name;
+      var ds = document.createElement('span'); ds.className = 'ch-desc'; ds.textContent = c.desc;
+      if (c.verify) {
+        var vb = document.createElement('span'); vb.className = 'verify-badge'; vb.textContent = '검증 필수';
+        b.appendChild(vb);
+      }
+      b.appendChild(em); b.appendChild(nm); b.appendChild(ds);
+      b.addEventListener('click', function () { openChannel(c.id); });
+      grid.appendChild(b);
+    });
+  })();
+
+  function renderHome() {
+    // 이어하기
+    var card = $('#resumeCard');
+    if (hasContent(state)) {
+      var n = enabledKeys().filter(function (k) { return (state.answers[k] || '').trim(); }).length;
+      var parts = [];
+      if (CH[state.channel]) parts.push(CH[state.channel].short);
+      parts.push(state.question.trim() ? '“' + shorten(state.question, 40) + '”' : '(질문 없음)');
+      parts.push('답변 ' + n + '개');
+      $('#resumeInfo').textContent = parts.join(' · ');
+      card.classList.remove('hidden');
+    } else {
+      card.classList.add('hidden');
+    }
+    // 최근 저장 3개
+    var list = $('#recentList');
+    list.innerHTML = '';
+    saved.slice(0, 3).forEach(function (s) {
+      var li = document.createElement('li');
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'recent-item';
+      var t = document.createElement('span'); t.className = 'r-title';
+      var ch = CH[s.channel];
+      t.textContent = (ch ? ch.emoji + ' ' : '') + (shorten(s.question, 60) || '(질문 없음)');
+      var m = document.createElement('span'); m.className = 'r-meta';
+      var time = toTime(s.updatedAt) || toTime(s.createdAt);
+      m.textContent = [time ? formatDate(time) : '', ch ? ch.short : '빠른 질문', s.best && AIS[s.best] ? '⭐ ' + AIS[s.best].name : '']
+        .filter(Boolean).join(' · ');
+      b.appendChild(t); b.appendChild(m);
+      b.addEventListener('click', function () { loadItem(s); });
+      li.appendChild(b);
+      list.appendChild(li);
+    });
+    $('#recentEmpty').classList.toggle('hidden', saved.length > 0);
+  }
+
+  $('#quickAsk').addEventListener('click', function () {
+    showTab('ask');
+    try { qEl.focus({ preventScroll: true }); } catch (e) { qEl.focus(); }
+  });
+  $('#resumeBtn').addEventListener('click', function () {
+    var hasAnswer = AI_KEYS.some(function (k) { return (state.answers[k] || '').trim(); });
+    showTab(hasAnswer ? 'compare' : 'ask');
+  });
+  $('#recentAll').addEventListener('click', function () { showTab('saved'); });
+
+  // 홈에서 채널을 열면 방문 기록을 남김 → 휴대폰 '뒤로 가기'와 ‘‹ 홈’ 버튼이 같은 동작
+  var pushedChannel = false;
+  function openChannel(id) {
+    if (currentChannel !== id) $('#chTopic').value = '';
+    currentChannel = id;
+    pushedChannel = true;
+    showTab('channel', true);
+  }
+  $('#chBack').addEventListener('click', function () {
+    if (pushedChannel) { pushedChannel = false; history.back(); }
+    else showTab('home'); // 채널 주소로 바로 들어온 경우: 앱 밖으로 나가지 않게
+  });
+
+  function renderChannel() {
+    var c = CH[currentChannel];
+    if (!c) return;
+    $('#chHero').className = 'card ch-hero ch-' + c.id;
+    $('#chEmoji').textContent = c.emoji;
+    $('#chName').textContent = c.name;
+    $('#chDesc').textContent = c.desc;
+    var rules = $('#chRules');
+    rules.innerHTML = '';
+    c.rules.forEach(function (r) {
+      var li = document.createElement('li');
+      li.textContent = r;
+      rules.appendChild(li);
+    });
+    var warn = $('#chWarn');
+    warn.textContent = c.warning ? '⚠️ ' + c.warning : '';
+    warn.classList.toggle('hidden', !c.warning);
+
+    var box = $('#chTasks');
+    box.innerHTML = '';
+    box.className = 'task-list ch-' + c.id;
+    c.tasks.forEach(function (t) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'task-btn';
+      b.dataset.task = t.id;
+      var ico = document.createElement('span'); ico.className = 't-ico'; ico.textContent = t.icon; ico.setAttribute('aria-hidden', 'true');
+      var body = document.createElement('span'); body.className = 't-body';
+      var tt = document.createElement('span'); tt.className = 't-title'; tt.textContent = t.title;
+      var st = document.createElement('span'); st.className = 't-sub'; st.textContent = t.sub;
+      body.appendChild(tt); body.appendChild(st);
+      var ar = document.createElement('span'); ar.className = 't-arrow'; ar.textContent = '›'; ar.setAttribute('aria-hidden', 'true');
+      b.appendChild(ico); b.appendChild(body); b.appendChild(ar);
+      b.addEventListener('click', function () { applyTemplate(c.id, t.id); });
+      box.appendChild(b);
+    });
+  }
+
+  // ---------- 템플릿 적용 (기존 작성 내용 보호) ----------
+  function applyTemplate(chId, taskId) {
+    var c = CH[chId];
+    var t = findTask(c, taskId);
+    if (!t) return;
+    var topic = $('#chTopic').value.trim();
+    var text = t.prompt.replace(/\{주제\}/g, topic || '[주제]');
+
+    var had = hasContent(state);
+    if (had && !confirm('작성 중인 질문·답변이 있어요.\n새 템플릿으로 시작할까요?\n\n· 지금 내용은 질문 탭의 ‘되돌리기’로 되살릴 수 있어요.\n· 저장함에 저장한 기록은 그대로 남아요.')) return;
+    if (had) saveJSON(KEY_UNDO, { draft: state, at: Date.now(), applied: text });
+    else clearUndo();
+
+    state = newDraft();
+    state.question = text;
+    state.channel = chId;
+    state.task = taskId;
+    fillForm();
+    clearTimeout(draftTimer);
+    saveJSON(KEY_DRAFT, state);
+    showTab('ask');
+    renderUndo();
+    toast(topic ? '✅ 기본 질문을 채웠어요. 확인 후 AI에 보내세요.' : '✅ 기본 질문을 채웠어요. [주제]를 바꿔 쓰세요.');
+  }
+
+  function getUndo() {
+    var u = loadJSON(KEY_UNDO, null);
+    return u && u.draft && typeof u.draft === 'object' ? u : null;
+  }
+  function clearUndo() {
+    try { localStorage.removeItem(KEY_UNDO); } catch (e) { /* 무시 */ }
+    renderUndo();
+  }
+  function renderUndo() {
+    var u = getUndo();
+    var bar = $('#undoBar');
+    bar.classList.toggle('hidden', !u);
+    if (u) $('#undoMsg').textContent = '이전 작성 내용을 되돌릴 수 있어요.';
+  }
+  $('#undoBtn').addEventListener('click', function () {
+    var u = getUndo();
+    if (!u) { renderUndo(); return; }
+    var changed = state.question !== u.applied || AI_KEYS.some(function (k) { return (state.answers[k] || '').trim(); }) || (state.memo || '').trim();
+    if (changed && !confirm('템플릿 적용 후 작성한 내용은 사라져요.\n이전 내용으로 되돌릴까요?')) return;
+    state = normalizeDraft(u.draft);
+    state.id = u.draft.id ? String(u.draft.id) : null;
+    clearUndo();
+    fillForm();
+    clearTimeout(draftTimer);
+    saveJSON(KEY_DRAFT, state);
+    toast('↩️ 이전 작성 내용으로 되돌렸어요.');
+  });
+  $('#undoClose').addEventListener('click', clearUndo);
+
+  // ---------- 홈 화면 추가 안내 (PWA 설치 vs 네이버 앱 바로가기) ----------
+  (function setupInstallGuide() {
+    var env = $('#installEnv');
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    var msg;
+    if (standalone) msg = '✅ 지금 홈 화면 앱(설치된 앱)으로 사용 중이에요.';
+    else if (location.protocol === 'file:') msg = '지금은 파일로 열어서 앱 설치가 안 돼요. GitHub Pages 주소(https)로 열어 주세요.';
+    else if (/NAVER\(inapp/i.test(UA)) msg = '지금 네이버 앱 안에서 보고 있어요. 여기서는 바로가기만 만들 수 있고 앱 설치(PWA)는 안 돼요.';
+    else if (IN_APP) msg = '지금 앱 안의 브라우저로 보고 있어요. 앱 설치는 삼성 인터넷이나 크롬에서 해 주세요.';
+    else if (/SamsungBrowser/i.test(UA)) msg = '지금 삼성 인터넷이에요. 메뉴(≡) → ‘페이지 추가’ → ‘홈 화면’을 누르면 앱으로 설치돼요.';
+    else if (/Chrome\//i.test(UA)) msg = '지금 크롬이에요. 오른쪽 위 ⋮ → ‘홈 화면에 추가’ 또는 ‘앱 설치’를 누르세요.';
+    else msg = '브라우저 메뉴에서 ‘홈 화면에 추가’를 찾아 보세요.';
+    env.textContent = msg;
+
+    var deferred = null;
+    var btn = $('#installBtn');
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferred = e;
+      btn.classList.remove('hidden');
+      $('#installGuide summary').textContent = '📲 앱으로 설치할 수 있어요';
+    });
+    btn.addEventListener('click', function () {
+      if (!deferred) return;
+      deferred.prompt();
+      Promise.resolve(deferred.userChoice).then(function (c) {
+        if (c && c.outcome === 'accepted') toast('📲 설치를 시작했어요.');
+      }).catch(function () {});
+      deferred = null;
+      btn.classList.add('hidden');
+    });
+    window.addEventListener('appinstalled', function () {
+      btn.classList.add('hidden');
+      toast('✅ 홈 화면에 앱이 설치되었어요.');
+    });
+  })();
+
   // ---------- 다른 탭과 동기화 ----------
   window.addEventListener('storage', function (e) {
-    if (e.key === KEY_SAVED) { saved = loadJSON(KEY_SAVED, []); renderSaved(); }
+    if (e.key === KEY_SAVED) {
+      saved = loadJSON(KEY_SAVED, []);
+      if (!Array.isArray(saved)) saved = [];
+      renderSaved();
+      if ($('#tab-home').classList.contains('active')) renderHome();
+    }
   });
 
   // 앱 전환(AI 앱 갔다가 돌아오기) 직전 즉시 저장
@@ -804,8 +1094,8 @@
   applyTheme();
   fillForm();
   applyEnabled();
-  var startTab = (location.hash || '').replace('#', '');
-  showTab(['ask', 'compare', 'saved'].indexOf(startTab) >= 0 ? startTab : 'ask');
+  renderUndo();
+  showTab(routeFromHash());
 
   // 오프라인 지원 / 홈 화면 설치 (https 또는 localhost 에서만 동작)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

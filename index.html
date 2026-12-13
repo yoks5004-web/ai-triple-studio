@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#4f46e5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Claude, ChatGPT, Gemini를 한 화면에서 열고 답변을 비교하는 무료 AI 통합 스튜디오">
+  <meta name="description" content="Claude, ChatGPT, Gemini로 유튜브 콘텐츠를 기획하고 답변을 비교하는 무료 AI 작업실">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="format-detection" content="telephone=no">
@@ -23,15 +23,92 @@
       <span class="brand-logo" aria-hidden="true">AI³</span>
       <div>
         <h1>AI 트리플 스튜디오</h1>
-        <p class="sub">Claude · ChatGPT · Gemini 한 번에</p>
+        <p class="sub">유튜브 콘텐츠 AI 작업실</p>
       </div>
     </div>
     <button id="themeBtn" class="icon-btn" type="button" aria-label="화면 테마 바꾸기">🌓</button>
   </header>
 
   <main id="main">
+    <!-- ⓪ 홈 -->
+    <section id="tab-home" class="tab-panel active" aria-labelledby="nav-home">
+      <section class="card quick" aria-labelledby="quickTitle">
+        <h2 id="quickTitle">⚡ 빠른 질문</h2>
+        <p class="quick-desc">질문 하나를 Claude·ChatGPT·Gemini에 보내고 답변을 비교해요.</p>
+        <div class="quick-grid">
+          <button id="quickAsk" type="button" class="qb main">✍️ 질문 쓰고 세 AI에 묻기</button>
+          <button type="button" class="qb" data-open="claude">Claude ↗</button>
+          <button type="button" class="qb" data-open="chatgpt">ChatGPT ↗</button>
+          <button type="button" class="qb" data-open="gemini">Gemini ↗</button>
+        </div>
+      </section>
+
+      <section id="resumeCard" class="card resume hidden" aria-label="작성 중인 작업">
+        <span class="resume-ico" aria-hidden="true">✍️</span>
+        <div class="resume-text">
+          <b>작성 중인 작업 이어하기</b>
+          <span id="resumeInfo"></span>
+        </div>
+        <button id="resumeBtn" type="button" class="btn sm">이어서</button>
+      </section>
+
+      <h2 class="sec-title">🎬 콘텐츠 제작 메뉴</h2>
+      <div id="channelGrid" class="ch-grid"></div>
+
+      <div class="sec-title">
+        <h2>🗂️ 최근 저장</h2>
+        <button id="recentAll" type="button" class="link-btn">전체 보기 ›</button>
+      </div>
+      <section class="card recent">
+        <ul id="recentList" class="recent-list"></ul>
+        <p id="recentEmpty" class="empty small">아직 저장한 작업이 없어요.</p>
+      </section>
+
+      <details id="installGuide" class="card install">
+        <summary>📲 홈 화면에 추가하는 방법</summary>
+        <p id="installEnv" class="install-env"></p>
+        <button id="installBtn" type="button" class="btn primary block hidden">📲 앱으로 설치하기</button>
+        <dl class="install-list">
+          <dt>삼성 인터넷 · 크롬 → <b>앱 설치 (PWA)</b></dt>
+          <dd>메뉴에서 <b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 누르세요. 주소창 없이 앱처럼 열리고, 인터넷이 없어도 열립니다.</dd>
+          <dt>네이버 앱 → <b>바로가기만 가능</b></dt>
+          <dd>네이버 앱 안에서는 앱 설치(PWA)가 되지 않아요. 네이버 앱 메뉴에 ‘홈 화면에 추가’가 있다면 <b>바로가기 아이콘</b>만 생기고, 누르면 네이버 앱 안에서 열립니다. 앱처럼 쓰려면 메뉴의 <b>‘다른 브라우저로 열기’</b>로 삼성 인터넷이나 크롬에서 연 뒤 설치하세요.</dd>
+          <dt>⚠️ 저장 기록은 브라우저마다 따로 보관돼요</dt>
+          <dd>네이버 앱에서 저장한 기록은 삼성 인터넷·크롬에서 보이지 않아요. 옮기려면 <b>저장함 → 백업 파일 받기 / 불러오기</b>를 쓰세요.</dd>
+        </dl>
+      </details>
+
+      <section class="card soon">📊 채널 규칙 설정 · 프로젝트 · 진행 현황은 다음 단계에서 이 자리에 추가됩니다.</section>
+    </section>
+
+    <!-- ⓪-1 채널 화면 -->
+    <section id="tab-channel" class="tab-panel" aria-labelledby="chName">
+      <button id="chBack" type="button" class="back-btn">‹ 홈</button>
+      <section id="chHero" class="card ch-hero">
+        <span id="chEmoji" class="ch-hero-emoji" aria-hidden="true"></span>
+        <h2 id="chName"></h2>
+        <p id="chDesc" class="hint"></p>
+        <ul id="chRules" class="rule-chips" aria-label="제작 방향"></ul>
+        <p id="chWarn" class="verify-warn hidden"></p>
+      </section>
+      <section class="card">
+        <h2>무엇을 만들까요?</h2>
+        <label for="chTopic" class="field-label">주제 (선택)</label>
+        <input id="chTopic" type="text" class="text-input" maxlength="200" placeholder="예) 기초연금 / 에어프라이어 감자" autocomplete="off">
+        <p class="hint small">작업을 고르면 채널 규칙이 담긴 기본 질문이 ‘질문’ 탭에 채워집니다. 주제를 비워 두면 질문에 [주제] 자리가 남아요.</p>
+        <div id="chTasks" class="task-list"></div>
+      </section>
+      <section class="card soon">⚙️ 채널 규칙 직접 수정 · 주제 중복 확인 · 진행 상황 관리는 다음 단계에서 추가됩니다.</section>
+    </section>
+
     <!-- ① 질문 탭 -->
-    <section id="tab-ask" class="tab-panel active" aria-labelledby="nav-ask">
+    <section id="tab-ask" class="tab-panel" aria-labelledby="nav-ask">
+      <div id="undoBar" class="undo-bar hidden" role="status">
+        <span id="undoMsg">이전 작성 내용을 되돌릴 수 있어요.</span>
+        <button id="undoBtn" type="button" class="btn sm">되돌리기</button>
+        <button id="undoClose" type="button" class="undo-x" aria-label="닫기">✕</button>
+      </div>
+      <p id="taskLabel" class="task-label hidden"></p>
       <div class="card">
         <div class="card-head">
           <h2>질문 작성</h2>
@@ -159,7 +236,10 @@
   </main>
 
   <nav class="bottom-nav" role="tablist" aria-label="메뉴">
-    <button id="nav-ask" type="button" class="nav-btn active" data-tab="ask" role="tab" aria-selected="true">
+    <button id="nav-home" type="button" class="nav-btn active" data-tab="home" role="tab" aria-selected="true">
+      <span class="nav-ico">🏠</span><span>홈</span>
+    </button>
+    <button id="nav-ask" type="button" class="nav-btn" data-tab="ask" role="tab" aria-selected="false">
       <span class="nav-ico">✍️</span><span>질문</span>
     </button>
     <button id="nav-compare" type="button" class="nav-btn" data-tab="compare" role="tab" aria-selected="false">
@@ -191,6 +271,7 @@
     </article>
   </template>
 
+  <script src="js/channels.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

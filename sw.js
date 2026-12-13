@@ -1,9 +1,10 @@
 /* 오프라인 캐시용 서비스 워커 (파일을 수정하면 CACHE 버전을 올려 주세요) */
-var CACHE = 'ai-triple-studio-v3';
+var CACHE = 'ai-triple-studio-v4';
 var FILES = [
   './',
   './index.html',
   './css/style.css',
+  './js/channels.js',
   './js/app.js',
   './manifest.webmanifest',
   './icons/icon.svg',
