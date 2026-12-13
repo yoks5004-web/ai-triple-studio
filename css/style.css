@@ -476,3 +476,30 @@ textarea:focus, input[type="search"]:focus {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- 붙여넣기 안내 (자동 붙여넣기가 막힌 브라우저) ---------- */
+.paste-guide {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  background: var(--ring);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.paste-guide .pg-msg { margin: 0; flex: 1; }
+.paste-guide .pg-close {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font: inherit;
+  font-weight: 600;
+}
