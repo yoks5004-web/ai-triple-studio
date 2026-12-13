@@ -351,6 +351,55 @@
     return out;
   }
 
+
+  // ---------- 3단계: 프로젝트 작업 단계 · 맞춤 질문 구성 ----------
+  // 단계 → 기본 작업 (최종 대본 보관은 대본 규칙을 그대로 사용)
+  var STEPS = [
+    { id: 'plan', task: 'idea', no: '①', title: '주제 기획' },
+    { id: 'research', task: 'research', no: '②', title: '자료 조사' },
+    { id: 'script', task: 'script', no: '③', title: '대본 초안' },
+    { id: 'title', task: 'title', no: '④', title: '제목·썸네일 문구' },
+    { id: 'final', task: 'script', no: '⑤', title: '최종 대본 보관' }
+  ];
+  function stepById(id) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].id === id) return STEPS[i]; return null; }
+  function fillVars(text, ch, topic) {
+    return String(text || '').replace(/\{주제\}/g, topic || '[주제]').replace(/\{채널\}/g, s(ch.name) || '채널');
+  }
+  // o: { step, topic, extra, mustInclude, forbidden, custom: { name, content }, refs: [{ label, text }] }
+  //  · 채널 제작 규칙(고정 문구 포함)은 기존 기본 질문 그대로 쓰고, 그 뒤에 이번 요청을 덧붙임
+  //  · 사용자가 요청하지 않은 이미지 제작 지시는 넣지 않음 (채널 설정의 '이미지·영상 제작 여부'가 있을 때만)
+  function buildProjectPrompt(ch, o) {
+    o = o || {};
+    var st = stepById(o.step);
+    if (!ch || !st) return '';
+    var topic = typeof o.topic === 'string' && o.topic.trim() ? o.topic.trim() : '';
+    var base = buildPrompt(ch, st.task, topic);
+    var blocks = [];
+    if (st.id === 'final') {
+      base = base.replace(/^[^\n]*대본을 써 줘\./, '"' + (s(ch.name) || '새 채널') + '" 채널의 ' + formatWord(ch) + ' 최종 대본을 정리해 줘.');
+      blocks.push(['[최종 정리 요청]',
+        '- 아래 [참고: 이전 작업 결과]의 대본 초안을 바탕으로, 위 제작 규칙에 맞게 최종 대본으로 다듬어 줘.',
+        '- 참고 자료에 없는 새로운 사실을 지어내지 마.',
+        '- 고친 부분이 있으면 대본 앞에 짧게 정리해 줘.']);
+    }
+    if (o.custom && s(o.custom.content)) blocks.push(['[내 프롬프트: ' + (s(o.custom.name) || '사용자 지정') + ']', fillVars(s(o.custom.content), ch, topic)]);
+    if (s(o.extra)) blocks.push(['[추가 요청]', s(o.extra)]);
+    var more = [];
+    if (quoteList(o.mustInclude)) more.push('- 이번에는 다음 문구도 반드시 그대로 넣어 줘: ' + quoteList(o.mustInclude));
+    if (quoteList(o.forbidden)) more.push('- 이번에는 다음 내용도 쓰지 마: ' + quoteList(o.forbidden));
+    if (more.length) blocks.push(['[이번 질문 추가 규칙]'].concat(more));
+    var refs = (o.refs || []).filter(function (r) { return r && s(r.text); });
+    if (refs.length) {
+      var rb = ['[참고: 이전 작업 결과]', '아래 내용은 이전 단계에서 받은 결과야. 참고만 하고, 틀린 내용이 있으면 고쳐 줘.'];
+      refs.forEach(function (r) { rb.push(''); rb.push('■ ' + (s(r.label) || '이전 결과')); rb.push(s(r.text)); });
+      blocks.push(rb);
+    }
+    if (ch.verify && base.indexOf(NO_FAKE_VERIFY) < 0) blocks.push(verifyBlock(ch));
+    // 덧붙인 내용이 길어도 고정 마지막 줄을 잊지 않게 한 번 더
+    if ((st.task === 'script') && s(ch.lastLine) && blocks.length) blocks.push(['[마지막 확인]', '- 대본의 마지막 줄은 반드시 다음 문구 그대로: ' + s(ch.lastLine)]);
+    return join([[base]].concat(blocks));
+  }
+
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   window.ATS_CH = {
@@ -367,6 +416,9 @@
       return null;
     },
     buildPrompt: buildPrompt,
+    STEPS: STEPS.map(function (x) { return { id: x.id, task: x.task, no: x.no, title: x.title }; }),
+    stepById: function (id) { var x = stepById(id); return x ? { id: x.id, task: x.task, no: x.no, title: x.title } : null; },
+    buildProjectPrompt: buildProjectPrompt,
     taskList: taskList,
     ruleChips: ruleChips,
     formatLabel: formatLabel

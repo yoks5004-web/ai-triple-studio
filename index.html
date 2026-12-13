@@ -62,6 +62,19 @@
       </section>
 
       <div class="sec-title">
+        <h2>📁 내 프로젝트</h2>
+        <button id="projAll" type="button" class="link-btn">전체 보기 ›</button>
+      </div>
+      <section id="projHome" class="card recent">
+        <ul id="projRecent" class="recent-list"></ul>
+        <p id="projEmpty" class="empty small">아직 프로젝트가 없어요. 주제 하나를 프로젝트로 만들어 단계별로 작업해 보세요.</p>
+        <div class="row">
+          <button id="projNewHome" type="button" class="btn sm primary">＋ 새 프로젝트</button>
+          <button id="promptsHome" type="button" class="btn sm">🧩 내 프롬프트</button>
+        </div>
+      </section>
+
+      <div class="sec-title">
         <h2>🎬 콘텐츠 제작 메뉴</h2>
         <button id="openManage" type="button" class="link-btn">⚙️ 채널 관리</button>
       </div>
@@ -95,7 +108,7 @@
         </div>
       </section>
 
-      <section class="card soon">📊 채널을 열면 주제 목록과 제작 진행 상황을 관리할 수 있어요. 맞춤 프롬프트 조립·답변 종합은 다음 단계(3단계)에서 추가됩니다.</section>
+      <section class="card soon">📁 프로젝트에서 단계별로 맞춤 질문을 만들고 답변을 따로 보관할 수 있어요. AI 답변 종합·사실 검증 지원은 다음 단계에서 검토합니다.</section>
     </section>
 
     <!-- ⓪-1 채널 화면 -->
@@ -146,6 +159,7 @@
             <button id="curDone" type="button" class="btn sm success">✅ 제작 완료</button>
             <button id="curUndo" type="button" class="btn sm">↩️ 완료 취소</button>
             <button id="curEdit" type="button" class="btn sm">✏️ 수정·메모</button>
+            <button id="curProject" type="button" class="btn sm">📁 프로젝트로 작업</button>
             <button id="curClear" type="button" class="btn sm ghost">선택 해제</button>
           </div>
         </div>
@@ -253,12 +267,128 @@
     </section>
 
     <!-- ① 질문 탭 -->
+    <!-- ⓪-4 프로젝트 목록 -->
+    <section id="tab-projects" class="tab-panel" aria-labelledby="projsTitle">
+      <button id="projsBack" type="button" class="back-btn">‹ 홈</button>
+      <section class="card">
+        <div class="card-head">
+          <h2 id="projsTitle">📁 프로젝트</h2>
+          <span id="projCount" class="counter"></span>
+        </div>
+        <p class="hint small">주제 하나가 프로젝트 하나예요. 단계별 질문과 세 AI 답변을 따로 저장하고, 언제든 이어서 작업할 수 있어요.</p>
+        <button id="projNew" type="button" class="btn primary block">＋ 새 프로젝트</button>
+        <label for="projSearch" class="sr-only">프로젝트 검색</label>
+        <input id="projSearch" type="search" class="tp-search" placeholder="🔍 프로젝트·채널·주제 검색" autocomplete="off">
+      </section>
+      <ul id="projList" class="pj-list"></ul>
+      <p id="projListEmpty" class="empty small hidden"></p>
+      <section class="card">
+        <div class="card-head">
+          <h2>📦 보관된 프로젝트</h2>
+          <span id="projArchCount" class="counter">0개</span>
+        </div>
+        <ul id="projArchList" class="pj-list"></ul>
+        <p id="projArchEmpty" class="empty small">보관된 프로젝트가 없어요.</p>
+      </section>
+      <button id="projPrompts" type="button" class="btn block">🧩 내 프롬프트 관리</button>
+    </section>
+
+    <!-- ⓪-5 프로젝트 작업 화면 -->
+    <section id="tab-project" class="tab-panel" aria-label="프로젝트 작업">
+      <button id="pjBack" type="button" class="back-btn">‹ 프로젝트 목록</button>
+      <section id="pjHero" class="card pj-hero">
+        <div class="pj-top">
+          <span id="pjEmoji" class="pj-emoji" aria-hidden="true"></span>
+          <button id="pjChannel" type="button" class="link-btn pj-channel">채널</button>
+          <button id="pjMenu" type="button" class="btn sm pj-menu" aria-label="프로젝트 관리">⋯ 관리</button>
+        </div>
+        <div class="pj-name-row">
+          <h2 id="pjName">프로젝트</h2>
+          <button id="pjRename" type="button" class="btn sm" aria-label="프로젝트 이름 수정">✏️</button>
+        </div>
+        <p id="pjTopic" class="pj-topic"></p>
+        <p id="pjDates" class="hint small pj-dates"></p>
+        <div id="pjArchived" class="status-box warn hidden">
+          <span>📦 보관된 프로젝트예요.</span>
+          <button id="pjUnarchive" type="button" class="btn sm">복원</button>
+        </div>
+        <ul id="pjRules" class="rule-chips"></ul>
+        <p class="hint small">단계를 옮기거나 저장해도 주제의 제작 완료 상태는 바뀌지 않아요. 완료는 채널 화면의 주제에서 직접 눌러 주세요. <button id="pjChannelOpen" type="button" class="link-btn inline">채널 화면 열기 ›</button></p>
+      </section>
+      <nav id="pjSteps" class="step-nav" aria-label="작업 단계"></nav>
+      <section class="card">
+        <div class="card-head">
+          <h2 id="pjStepTitle">작업 단계</h2>
+        </div>
+        <p id="pjStepInfo" class="hint small pj-step-info"></p>
+        <div class="row">
+          <button id="pjAsk" type="button" class="btn primary">✍️ 질문 · AI 열기</button>
+          <button id="pjCompare" type="button" class="btn">⚖️ 답변 붙여넣기·비교</button>
+        </div>
+        <p class="hint small">이 단계의 질문과 세 AI 답변은 자동으로 이 프로젝트에 저장돼요. 다른 단계·프로젝트의 답변과 섞이지 않아요.</p>
+        <div id="pjFinalBox" class="hidden">
+          <div class="card-head pj-final-head">
+            <label for="pjFinal" class="field-label">📜 최종 대본 보관</label>
+            <span id="pjFinalCount" class="counter">0자</span>
+          </div>
+          <textarea id="pjFinal" class="pj-final" rows="8" placeholder="완성한 최종 대본을 붙여넣어 보관하세요. 자동으로 저장돼요."></textarea>
+          <button id="pjFinalCopy" type="button" class="btn block">📋 최종 대본 전체 복사</button>
+        </div>
+      </section>
+      <section id="pjComposer" class="card">
+        <h2>🧩 맞춤 질문 만들기</h2>
+        <p id="cpNoChannel" class="status-box warn hidden">이 프로젝트의 채널이 삭제되어 질문 만들기를 쓸 수 없어요. 저장된 질문·답변은 그대로 있어요.</p>
+        <div id="cpBody">
+          <p class="hint small">채널 제작 규칙 + 주제 + 지금 단계에 아래 내용을 더해 질문을 만들어요. 만든 뒤 고칠 수 있어요.</p>
+          <div class="cp-prompt-row">
+            <label for="cpPrompt" class="field-label">내 프롬프트 (선택)</label>
+            <button id="cpManage" type="button" class="link-btn">관리 ›</button>
+          </div>
+          <select id="cpPrompt" class="text-input"></select>
+          <label for="cpExtra" class="field-label">추가 요청 (선택)</label>
+          <textarea id="cpExtra" class="cp-extra" rows="3" maxlength="3000" placeholder="예) 첫 문장을 질문으로 시작해 줘"></textarea>
+          <label for="cpMust" class="field-label">이번에 꼭 넣을 문구 (선택, 줄마다 하나)</label>
+          <textarea id="cpMust" class="cp-small" rows="2" maxlength="1000"></textarea>
+          <label for="cpNo" class="field-label">이번에 쓰지 말 것 (선택, 줄마다 하나)</label>
+          <textarea id="cpNo" class="cp-small" rows="2" maxlength="1000"></textarea>
+          <p class="field-label">참고할 이전 작업 결과 (선택)</p>
+          <div id="cpRefs" class="cp-refs"></div>
+          <p id="cpRefsEmpty" class="hint small">다른 단계에 받아 둔 답변이 생기면 여기서 골라 질문에 넣을 수 있어요.</p>
+          <button id="cpBuild" type="button" class="btn primary block">🧩 질문 만들기</button>
+          <div id="cpPreviewBox" class="hidden">
+            <div class="card-head pj-final-head">
+              <label for="cpPreview" class="field-label">질문 미리보기 (고칠 수 있어요)</label>
+              <span id="cpPreviewCount" class="counter">0자</span>
+            </div>
+            <textarea id="cpPreview" class="cp-preview" rows="10"></textarea>
+            <div class="row">
+              <button id="cpUse" type="button" class="btn primary">✅ 이 질문으로 작업</button>
+              <button id="cpCopy" type="button" class="btn">📋 복사</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ⓪-6 내 프롬프트 -->
+    <section id="tab-prompts" class="tab-panel" aria-labelledby="promptsTitle">
+      <button id="promptsBack" type="button" class="back-btn">‹ 뒤로</button>
+      <section class="card">
+        <h2 id="promptsTitle">🧩 내 프롬프트</h2>
+        <p class="hint small">자주 쓰는 요청을 저장해 두고 프로젝트의 ‘맞춤 질문 만들기’에서 골라 쓰세요. 채널 제작 규칙과 함께 질문에 들어가요.</p>
+        <button id="promptAdd" type="button" class="btn primary block">＋ 새 프롬프트</button>
+      </section>
+      <ul id="promptList" class="pr-list"></ul>
+      <p id="promptEmpty" class="empty small">아직 저장한 프롬프트가 없어요.</p>
+    </section>
+
     <section id="tab-ask" class="tab-panel" aria-labelledby="nav-ask">
       <div id="undoBar" class="undo-bar hidden" role="status">
         <span id="undoMsg">이전 작성 내용을 되돌릴 수 있어요.</span>
         <button id="undoBtn" type="button" class="btn sm">되돌리기</button>
         <button id="undoClose" type="button" class="undo-x" aria-label="닫기">✕</button>
       </div>
+      <button id="projBarAsk" type="button" class="proj-bar hidden">프로젝트</button>
       <p id="taskLabel" class="task-label hidden"></p>
       <div class="card">
         <div class="card-head">
@@ -318,6 +448,7 @@
 
     <!-- ② 비교 탭 -->
     <section id="tab-compare" class="tab-panel" aria-labelledby="nav-compare">
+      <button id="projBarCmp" type="button" class="proj-bar hidden">프로젝트</button>
       <div class="card compact">
         <div class="card-head">
           <h2>답변 비교</h2>

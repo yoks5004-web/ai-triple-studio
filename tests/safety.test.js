@@ -94,10 +94,19 @@ rec('주제 완료는 사용자 버튼으로만 (저장·질문 만들기 코드
   return parts.every(x => x !== null && x.length > 20 && !/'done'|mutateTopics|setTopicStatus/.test(x)) && !/'done'/.test(read('js/channels.js'));
 })());
 
+rec('프로젝트·내 프롬프트는 별도 저장 키(ats.projects.v1, ats.prompts.v1)', /KEY_PROJECTS = 'ats\.projects\.v1'/.test(read('js/app.js')) && /KEY_PROMPTS = 'ats\.prompts\.v1'/.test(read('js/app.js')) && !/removeItem\((KEY_PROJECTS|KEY_PROMPTS)\)/.test(read('js/app.js').replace(/removeItem\(k\)/g, '')));
+rec('프로젝트 코드에서 주제 완료 처리 없음 (단계 이동·자동 저장·프로젝트 저장)', (() => {
+  const app = read('js/app.js');
+  const i = app.indexOf('function pushDraftToProject('), j = app.indexOf('// ---------- 다른 탭과 동기화 ----------');
+  const mod = i > 0 && j > i ? app.slice(i, j) : '';
+  return mod.length > 1000 && !/'done'|mutateTopics|setTopicStatus|\.status\s*=/.test(mod);
+})());
+rec('외부 AI 사이트 자동 조작·자동 로그인 코드 없음', !/postMessage\(|\.contentWindow|document\.cookie|XMLHttpRequest|fetch\(['"]https?:/.test(read('js/app.js')));
+
 // ---- 5. 서비스 워커 캐시 ----
 const sw = read('sw.js');
 const pre = (sw.match(/var FILES = \[([\s\S]*?)\];/) || [])[1] || '';
-rec('서비스 워커 캐시 이름 v6', /var CACHE = 'ai-triple-studio-v6';/.test(sw));
+rec('서비스 워커 캐시 이름 v7', /var CACHE = 'ai-triple-studio-v7';/.test(sw));
 rec('미리 캐시 목록에 tests 폴더 없음', !pre.includes('tests'));
 const NO_CACHE = eval((sw.match(/var NO_CACHE = (\/.*\/);/) || [])[1]);
 rec('실행 중 캐시 제외 규칙: tests·README·package', ['/ai-triple-studio/tests/lib.js', '/ai-triple-studio/tests/.output/x.json', '/ai-triple-studio/README.md', '/ai-triple-studio/tests/package.json'].every(p => NO_CACHE.test(p))
