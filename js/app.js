@@ -3868,7 +3868,7 @@
     var id = saveRv(ck, Object.assign({ kind: 'check', scope: rvScope(), ai: $('#ckAi').value, target: ck.target, targetLabel: ck.label, targetText: ck.text,
       question: ck.question, prompt: $('#ckPrompt').value, answer: answer, memo: $('#ckMemo').value }, rvMeta()));
     if (!id) return;
-    toast('💾 검증 결과를 저장했어요. (참고용 · 검증 완료로 표시되지 않아요)');
+    toast('💾 검증 결과를 저장했어요. (참고용 · 사실로 확정되지 않아요)');
     showEditing('#ckEditing', '검증 결과를 저장했어요. 고친 뒤 다시 저장하면 이 기록이 수정돼요.');
     renderCheck(); afterReviewChange();
   });

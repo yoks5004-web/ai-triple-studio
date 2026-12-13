@@ -169,7 +169,7 @@ async function saveSynth(p, ai, answer, memo) {
     await p.click('#ckSave'); await sleep(250);
     const c = await rvOf(p, 'check');
     rec('검증 결과 저장 (대상·질문·결과·메모·AI)', c.length === 1 && c[0].target === 'custom' && c[0].targetText === '기초연금은 만 65세부터 받을 수 있다' && c[0].ai === 'gemini' && c[0].answer.includes('[가짜 검증]') && c[0].memo === '공단 확인 예정' && c[0].prompt.includes('기초연금'));
-    rec('검증 결과 저장해도 출처는 생기거나 확인 완료되지 않음', (await rvOf(p, 'source')).length === 0 && (await toast(p)).includes('검증 완료로 표시되지 않아요'));
+    rec('검증 결과 저장해도 출처는 생기거나 확인 완료되지 않음', (await rvOf(p, 'source')).length === 0 && (await toast(p)).includes('사실로 확정되지 않아요'));
   }
 
   // ===== 5. 출처 관리 · 자동 승인 방지 =====
