@@ -723,3 +723,25 @@ h2.sec-title { display: block; }
   .qb { font-size: .8rem; }
 }
 .saved-ch { margin-top: 4px; font-size: .78rem; font-weight: 700; color: var(--c, var(--primary)); }
+
+/* ---------- 여러 탭 동기화 · 복구함 ---------- */
+.sync-bar {
+  margin-bottom: 12px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid #f59e0b;
+  background: #fffbeb; color: #78350f;
+  font-size: .88rem; line-height: 1.5;
+}
+.sync-bar p { margin: 0; }
+.sync-bar .row { margin-top: 10px; }
+:root[data-theme="dark"] .sync-bar { background: #3a2a06; border-color: #b45309; color: #fde68a; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sync-bar { background: #3a2a06; border-color: #b45309; color: #fde68a; }
+}
+.card.recover { border-color: #f59e0b; }
+.recover-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.recover-item:last-child { border-bottom: none; padding-bottom: 0; }
+.recover-item .meta { font-size: .76rem; color: var(--muted); }
+.recover-item .title { margin: 4px 0 2px; font-weight: 700; font-size: .92rem; }

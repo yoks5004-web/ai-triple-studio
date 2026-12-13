@@ -1,0 +1,11 @@
+{
+  "name": "ai-triple-studio-tests",
+  "private": true,
+  "description": "AI 트리플 스튜디오 자동 테스트 (Playwright, 개발용 - 앱 실행에는 필요 없음)",
+  "scripts": {
+    "test": "node run-all.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}

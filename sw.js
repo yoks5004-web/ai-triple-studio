@@ -13,6 +13,9 @@ var FILES = [
   './icons/icon-maskable-512.png'
 ];
 
+// 앱 실행에 필요 없는 개발용 경로 (tests 폴더, 테스트 결과, README, package 파일)
+var NO_CACHE = /\/(tests\/|README\.md$|package(-lock)?\.json$)/;
+
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }));
   self.skipWaiting();
@@ -30,7 +33,10 @@ self.addEventListener('activate', function (e) {
 /* 네트워크 우선, 실패하면 캐시 사용 → 업데이트가 바로 반영되고 오프라인에서도 열림 */
 self.addEventListener('fetch', function (e) {
   var req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  var url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  // 개발용 파일(테스트·문서)은 캐시하지 않고 그대로 네트워크로
+  if (NO_CACHE.test(url.pathname)) return;
   e.respondWith(
     fetch(req).then(function (res) {
       // 정상 응답(200, 같은 사이트)만 캐시 → 404·오류 페이지는 저장하지 않음

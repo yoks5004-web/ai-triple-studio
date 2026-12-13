@@ -30,6 +30,15 @@
   </header>
 
   <main id="main">
+    <!-- 여러 탭: 다른 탭에서 작성 내용이 바뀌었을 때 -->
+    <div id="syncBar" class="sync-bar hidden" role="alert">
+      <p>다른 탭(창)에서 작성 중인 내용이 바뀌었어요. 어느 쪽을 쓸까요? 고르지 않은 쪽은 <b>저장함 › 복구함</b>에 보관돼요.</p>
+      <div class="row">
+        <button id="syncKeep" type="button" class="btn sm primary">이 탭 내용 유지</button>
+        <button id="syncLoad" type="button" class="btn sm">다른 탭 내용 불러오기</button>
+      </div>
+    </div>
+
     <!-- ⓪ 홈 -->
     <section id="tab-home" class="tab-panel active" aria-labelledby="nav-home">
       <section class="card quick" aria-labelledby="quickTitle">
@@ -218,6 +227,15 @@
         </div>
         <input id="search" type="search" placeholder="🔍 저장된 질문·답변 검색" aria-label="저장함 검색">
       </div>
+
+      <section id="recoverCard" class="card recover hidden" aria-labelledby="recoverTitle">
+        <div class="card-head">
+          <h2 id="recoverTitle">🛟 복구함</h2>
+          <span id="recoverCount" class="counter">0개</span>
+        </div>
+        <p class="hint small">여러 탭에서 동시에 작성하다 겹쳐서 사라질 뻔한 내용을 최대 10개까지 보관해요.</p>
+        <ul id="recoverList" class="saved-list"></ul>
+      </section>
 
       <ul id="savedList" class="saved-list"></ul>
       <p id="emptySaved" class="empty">저장된 기록이 없습니다.<br>비교 탭에서 ‘브라우저에 저장’을 눌러 보세요.</p>
