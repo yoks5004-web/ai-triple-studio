@@ -25,6 +25,11 @@ async function open(ctx, hash='#ask') {
   return p;
 }
 const clip = p => p.evaluate(() => navigator.clipboard.readText());
+// 백업 불러오기: 파일 선택 → 미리보기에서 '불러오기' → 결과 창 닫기 (2-1단계부터 미리보기 확인 단계가 있음)
+async function importFile(p, file) {
+  await p.setInputFiles('#importFile', file); await p.waitForTimeout(300);
+  for (let i = 0; i < 2; i++) { if (await p.isVisible('#modal')) { await p.click('#modalOk'); await p.waitForTimeout(250); } }
+}
 const toast = p => p.textContent('#toast');
 
 (async () => {
@@ -183,15 +188,17 @@ const toast = p => p.textContent('#toast');
   await p.click('#deleteAll');
   rec('전체 삭제', (await p.textContent('#savedCount')) === '0개');
 
-  await p.setInputFiles('#importFile', bpath); await p.waitForTimeout(300);
+  await importFile(p, bpath);
   rec('백업 불러오기(복원)', (await p.textContent('#savedCount')) === '2개', await toast(p));
-  await p.setInputFiles('#importFile', bpath); await p.waitForTimeout(300);
+  await importFile(p, bpath);
   rec('같은 백업 재복원 시 중복 없음', (await p.textContent('#savedCount')) === '2개', await toast(p));
   fs.writeFileSync(OUT + '/bad.json', '{not json');
   await p.setInputFiles('#importFile', OUT + '/bad.json'); await p.waitForTimeout(300);
   rec('잘못된 백업 파일 → 오류 안내', (await toast(p)).includes('읽을 수 없습니다'));
+  rec('잘못된 백업 파일 → 실패 창 표시', (await p.isVisible('#modal')) && (await p.textContent('#modalTitle')).includes('불러오지 못했어요'));
+  if (await p.isVisible('#modal')) await p.click('#modalOk');
   fs.writeFileSync(OUT + '/weird.json', JSON.stringify({items:[{id:'w1', createdAt:'abc', updatedAt:'xyz', question:{a:1}, answers:null, best:'evil'}]}));
-  await p.setInputFiles('#importFile', OUT + '/weird.json'); await p.waitForTimeout(300);
+  await importFile(p, OUT + '/weird.json');
   const weirdMeta = await p.textContent('.saved-item .meta');
   rec('이상한 날짜 값 백업 불러오기', !weirdMeta.includes('NaN'), weirdMeta.trim());
 
@@ -217,6 +224,7 @@ const toast = p => p.textContent('#toast');
   const big = OUT + '/big.json'; fs.writeFileSync(big, 'x'.repeat(11*1024*1024));
   await p.setInputFiles('#importFile', big); await p.waitForTimeout(200);
   rec('10MB 넘는 백업 파일 거부', (await toast(p)).includes('너무 큽니다'));
+  if (await p.isVisible('#modal')) await p.click('#modalOk');
   rec('파일 선택 형식 제한 없음(안드로이드 .json 선택 문제 방지)', (await p.getAttribute('#importFile','accept')) === null);
   rec('콘솔 오류 없음(기능 테스트 중)', p.errs.length === 0, p.errs.join(' / '));
 
@@ -236,7 +244,7 @@ const toast = p => p.textContent('#toast');
   const ctrl = await p2.evaluate(() => !!navigator.serviceWorker.controller);
   const scope = await p2.evaluate(async () => (await navigator.serviceWorker.getRegistration()).scope);
   rec('서비스 워커 등록·제어', ctrl, scope);
-  const cached = await p2.evaluate(async () => { const c = await caches.open('ai-triple-studio-v4'); return (await c.keys()).map(r => new URL(r.url).pathname); });
+  const cached = await p2.evaluate(async () => { const c = await caches.open('ai-triple-studio-v5'); return (await c.keys()).map(r => new URL(r.url).pathname); });
   rec('사전 캐시 파일', ['index.html','css/style.css','js/app.js','manifest.webmanifest','icons/icon-192.png','icons/icon-maskable-512.png','js/channels.js'].every(f => cached.some(c => c.endsWith(f))), cached.length+'개');
   const cdp = await ctx.newCDPSession(p2);
   const inst = await cdp.send('Page.getInstallabilityErrors');
@@ -254,7 +262,7 @@ const toast = p => p.textContent('#toast');
   const missing = await off2.evaluate(async () => { try { const r = await fetch('icons/none.png'); return 'status ' + r.status; } catch (e) { return 'network error'; } }).catch(e => 'eval fail');
   rec('오프라인에서 없는 이미지 요청에 HTML을 주지 않음', missing === 'network error', missing);
   await ctx.setOffline(false);
-  const r404 = await p2.evaluate(async () => { await fetch('nope.html'); const c = await caches.open('ai-triple-studio-v4'); const m = await c.match('nope.html'); return m ? m.status : null; });
+  const r404 = await p2.evaluate(async () => { await fetch('nope.html'); const c = await caches.open('ai-triple-studio-v5'); const m = await c.match('nope.html'); return m ? m.status : null; });
   rec('404 응답은 캐시하지 않음', r404 === null, 'cached status=' + r404);
   await ctx.close();
 

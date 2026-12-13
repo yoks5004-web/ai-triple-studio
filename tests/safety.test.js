@@ -68,20 +68,29 @@ rec('표기 유지: 쇼츠포멧 : 3번', ch.includes('쇼츠포멧 : 3번'));
 rec('표기 유지: 포멧 : 요리', ch.includes('포멧 : 요리'));
 rec('표기 변형 없음(포맷·정면 항공샷 등)', !/포맷|정면 ?항공샷|쇼츠 ?포맷|쇼츠포멧:|포멧:요리/.test(ch));
 
-// ---- 4. 오디오 드라마: 완결본 먼저 → 승인 후 분할 ----
+// ---- 4. 오디오 드라마: 전체 완결본 먼저 작성 → 사용자 승인 → 회차별 분할 제작 ----
 global.window = {};
 require(path.join(ROOT, 'js/channels.js'));
 const drama = window.ATS_CHANNELS.find(c => c.id === 'audio-drama');
 const script = drama.tasks.find(t => t.id === 'script').prompt;
-rec('오디오 드라마 규칙: 완결본 먼저 → 승인 후 분할', drama.rules.includes('완결본 먼저 → 승인 후 분할'));
+rec('오디오 드라마 규칙: 전체 완결본 먼저 작성 → 사용자 승인 → 회차별 분할 제작', drama.rules.includes('전체 완결본 먼저 작성 → 사용자 승인 → 회차별 분할 제작'));
 rec('오디오 드라마 대본 질문: 전체 완결본 먼저 작성', script.includes('먼저 처음부터 결말까지 이어지는 전체 완결본을 작성'));
 rec('오디오 드라마 대본 질문: 승인 전 분할 금지', script.includes('내 승인을 기다려') && script.includes('승인 전에는 회차별 분할본을 쓰지 마'));
 rec('채널 6개 × 작업 4개 유지', window.ATS_CHANNELS.length === 6 && window.ATS_CHANNELS.every(c => c.tasks.length === 4));
+// 2-1단계: 기본 채널 설정값에 고정 문구가 정확히 들어 있는지 (설정 → 질문으로 만들어짐)
+const D = id => window.ATS_CH.defaultById(id);
+rec('기본 설정값: 경제사전 마지막 줄 = 쇼츠포멧 : 3번', D('salary-lab').lastLine === '쇼츠포멧 : 3번');
+rec('기본 설정값: 요리 마지막 줄 = 포멧 : 요리, 촬영 = [영상 · 정항공샷 90도]', D('cooking-shorts').lastLine === '포멧 : 요리' && D('cooking-shorts').shooting.includes('[영상 · 정항공샷 90도]'));
+rec('기본 설정값: 오디오 드라마 제작 원칙 문구', D('audio-drama').custom.split('\n').includes('전체 완결본 먼저 작성 → 사용자 승인 → 회차별 분할 제작'));
+const ui = read('js/app.js') + read('index.html') + read('README.md');
+rec('화면·안내 문서에도 표기 변형 없음', !/포맷|정면 ?항공샷|쇼츠포멧:|포멧:요리/.test(ui));
+rec('채널 설정은 별도 저장 키(ats.channels.v1), 기존 키 이름 유지', /KEY_CHANNELS = 'ats\.channels\.v1'/.test(read('js/app.js')) && ['ats.draft.v1', 'ats.saved.v1', 'ats.prefs.v1', 'ats.undo.v1', 'ats.recover.v1'].every(k => read('js/app.js').includes("'" + k + "'")));
+rec('앱 코드에 기존 저장 키 삭제 코드 없음', !/removeItem\((KEY_SAVED|KEY_DRAFT|KEY_PREFS|KEY_CHANNELS|KEY_RECOVER)\)/.test(read('js/app.js')) && !/localStorage\.clear\(/.test(read('js/app.js')));
 
 // ---- 5. 서비스 워커 캐시 ----
 const sw = read('sw.js');
 const pre = (sw.match(/var FILES = \[([\s\S]*?)\];/) || [])[1] || '';
-rec('서비스 워커 캐시 이름 v4', /var CACHE = 'ai-triple-studio-v4';/.test(sw));
+rec('서비스 워커 캐시 이름 v5', /var CACHE = 'ai-triple-studio-v5';/.test(sw));
 rec('미리 캐시 목록에 tests 폴더 없음', !pre.includes('tests'));
 const NO_CACHE = eval((sw.match(/var NO_CACHE = (\/.*\/);/) || [])[1]);
 rec('실행 중 캐시 제외 규칙: tests·README·package', ['/ai-triple-studio/tests/lib.js', '/ai-triple-studio/tests/.output/x.json', '/ai-triple-studio/README.md', '/ai-triple-studio/tests/package.json'].every(p => NO_CACHE.test(p))

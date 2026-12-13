@@ -61,8 +61,12 @@
         <button id="resumeBtn" type="button" class="btn sm">이어서</button>
       </section>
 
-      <h2 class="sec-title">🎬 콘텐츠 제작 메뉴</h2>
+      <div class="sec-title">
+        <h2>🎬 콘텐츠 제작 메뉴</h2>
+        <button id="openManage" type="button" class="link-btn">⚙️ 채널 관리</button>
+      </div>
       <div id="channelGrid" class="ch-grid"></div>
+      <button id="archivedNote" type="button" class="link-btn archived-note hidden"></button>
 
       <div class="sec-title">
         <h2>🗂️ 최근 저장</h2>
@@ -73,8 +77,11 @@
         <p id="recentEmpty" class="empty small">아직 저장한 작업이 없어요.</p>
       </section>
 
-      <details id="installGuide" class="card install">
-        <summary>📲 홈 화면에 추가하는 방법</summary>
+      <section id="installGuide" class="card install">
+        <button id="installToggle" type="button" class="fold-toggle" aria-expanded="false" aria-controls="installBody">
+          <span id="installTitle">📲 홈 화면에 추가하는 방법</span><span class="fold-ico" aria-hidden="true">▾</span>
+        </button>
+        <div id="installBody" class="hidden">
         <p id="installEnv" class="install-env"></p>
         <button id="installBtn" type="button" class="btn primary block hidden">📲 앱으로 설치하기</button>
         <dl class="install-list">
@@ -83,18 +90,26 @@
           <dt>네이버 앱 → <b>바로가기만 가능</b></dt>
           <dd>네이버 앱 안에서는 앱 설치(PWA)가 되지 않아요. 네이버 앱 메뉴에 ‘홈 화면에 추가’가 있다면 <b>바로가기 아이콘</b>만 생기고, 누르면 네이버 앱 안에서 열립니다. 앱처럼 쓰려면 메뉴의 <b>‘다른 브라우저로 열기’</b>로 삼성 인터넷이나 크롬에서 연 뒤 설치하세요.</dd>
           <dt>⚠️ 저장 기록은 브라우저마다 따로 보관돼요</dt>
-          <dd>네이버 앱에서 저장한 기록은 삼성 인터넷·크롬에서 보이지 않아요. 옮기려면 <b>저장함 → 백업 파일 받기 / 불러오기</b>를 쓰세요.</dd>
+          <dd>네이버 앱에서 저장한 기록은 삼성 인터넷·크롬에서 보이지 않아요. 옮기려면 <b>저장함 → 백업 파일 받기 / 불러오기</b>를 쓰세요. (자세한 방법: 저장함 아래 ‘브라우저를 바꿔 쓸 때’)</dd>
         </dl>
-      </details>
+        </div>
+      </section>
 
-      <section class="card soon">📊 채널 규칙 설정 · 프로젝트 · 진행 현황은 다음 단계에서 이 자리에 추가됩니다.</section>
+      <section class="card soon">📊 채널별 주제 목록 · 제작 진행 상황 · 완료 처리는 다음 단계(2-2)에서 추가됩니다.</section>
     </section>
 
     <!-- ⓪-1 채널 화면 -->
     <section id="tab-channel" class="tab-panel" aria-labelledby="chName">
       <button id="chBack" type="button" class="back-btn">‹ 홈</button>
       <section id="chHero" class="card ch-hero">
-        <span id="chEmoji" class="ch-hero-emoji" aria-hidden="true"></span>
+        <div class="ch-hero-top">
+          <span id="chEmoji" class="ch-hero-emoji" aria-hidden="true"></span>
+          <button id="chSettings" type="button" class="btn sm">⚙️ 채널 설정</button>
+        </div>
+        <div id="chArchived" class="status-box warn hidden">
+          <span>📦 보관된 채널이에요. 홈 화면에는 보이지 않아요.</span>
+          <button id="chUnarchive" type="button" class="btn sm">복원</button>
+        </div>
         <h2 id="chName"></h2>
         <p id="chDesc" class="hint"></p>
         <ul id="chRules" class="rule-chips" aria-label="제작 방향"></ul>
@@ -102,12 +117,87 @@
       </section>
       <section class="card">
         <h2>무엇을 만들까요?</h2>
-        <label for="chTopic" class="field-label">주제 (선택)</label>
+        <label id="chTopicLabel" for="chTopic" class="field-label">주제 (선택)</label>
         <input id="chTopic" type="text" class="text-input" maxlength="200" placeholder="예) 기초연금 / 에어프라이어 감자" autocomplete="off">
         <p class="hint small">작업을 고르면 채널 규칙이 담긴 기본 질문이 ‘질문’ 탭에 채워집니다. 주제를 비워 두면 질문에 [주제] 자리가 남아요.</p>
         <div id="chTasks" class="task-list"></div>
       </section>
-      <section class="card soon">⚙️ 채널 규칙 직접 수정 · 주제 중복 확인 · 진행 상황 관리는 다음 단계에서 추가됩니다.</section>
+      <section class="card soon">🗂️ 주제 목록 · 중복 주제 확인 · 진행 상황 관리는 다음 단계(2-2)에서 추가됩니다.</section>
+    </section>
+
+    <!-- ⓪-2 채널 관리 -->
+    <section id="tab-manage" class="tab-panel" aria-labelledby="manageTitle">
+      <button id="manageBack" type="button" class="back-btn">‹ 홈</button>
+      <section class="card">
+        <div class="card-head">
+          <h2 id="manageTitle">⚙️ 채널 관리</h2>
+          <span id="manageCount" class="counter"></span>
+        </div>
+        <p class="hint small">채널을 추가·수정·복제·보관할 수 있어요. 순서는 ▲▼로 바꾸면 홈 화면에 그대로 보여요. 채널 수에는 제한이 없어요.</p>
+        <button id="manageAdd" type="button" class="btn primary block">＋ 새 채널 추가</button>
+      </section>
+      <ul id="manageList" class="mg-list"></ul>
+      <p id="manageEmpty" class="empty hidden">사용 중인 채널이 없어요. ‘새 채널 추가’를 누르거나 보관된 채널을 복원하세요.</p>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>📦 보관된 채널</h2>
+          <span id="archivedCount" class="counter">0개</span>
+        </div>
+        <p class="hint small">보관한 채널은 홈에서만 숨겨져요. 삭제는 보관된 채널에서만 할 수 있고, 삭제해도 기존 기록은 지워지지 않아요.</p>
+        <ul id="archivedList" class="mg-list"></ul>
+        <p id="archivedEmpty" class="empty small">보관된 채널이 없어요.</p>
+      </section>
+
+      <section class="card">
+        <h2>채널 백업 / 불러오기</h2>
+        <p class="hint small">채널 설정만 따로 파일로 받거나, 백업 파일에서 원하는 채널만 골라 불러올 수 있어요. 채널 하나만 받으려면 그 채널의 ‘설정’에서 ‘채널 백업’을 누르세요.</p>
+        <div class="row wrap">
+          <button id="chExportAll" type="button" class="btn">⬇️ 모든 채널 백업</button>
+          <button id="chImport" type="button" class="btn">⬆️ 채널 불러오기</button>
+        </div>
+        <p id="chBackupStatus" class="status-box hidden" role="status" aria-live="polite"></p>
+        <button id="readdDefaults" type="button" class="btn block hidden"></button>
+      </section>
+    </section>
+
+    <!-- ⓪-3 채널 설정 (새 채널 / 수정) -->
+    <section id="tab-chedit" class="tab-panel" aria-labelledby="chEditTitle">
+      <div class="edit-top">
+        <button id="chEditCancel" type="button" class="back-btn">‹ 취소</button>
+        <h2 id="chEditTitle">채널 설정</h2>
+        <button id="chEditSave" type="button" class="btn sm primary">저장</button>
+      </div>
+      <p class="hint small edit-hint">채널 이름만 꼭 입력하고, 나머지는 필요한 항목만 채우세요. 채운 내용은 작업 4가지 기본 질문에 바로 들어가요.</p>
+      <p id="chEditNotice" class="status-box hidden" role="status" aria-live="polite"></p>
+      <div id="chEditForm"></div>
+
+      <section class="card">
+        <h2>👀 질문 미리보기</h2>
+        <label for="chEditPreviewTask" class="field-label">작업</label>
+        <select id="chEditPreviewTask" class="text-input">
+          <option value="idea">💡 주제 아이디어</option>
+          <option value="research">🔎 자료 조사</option>
+          <option value="script" selected>📝 대본 초안</option>
+          <option value="title">🏷️ 제목·썸네일 문구</option>
+        </select>
+        <pre id="chEditPreview" class="prompt-preview"></pre>
+      </section>
+
+      <button id="chEditSave2" type="button" class="btn primary block save-bottom">💾 채널 설정 저장</button>
+
+      <section id="chEditManage" class="card hidden">
+        <h2>채널 관리</h2>
+        <div class="row wrap">
+          <button id="chEditCopy" type="button" class="btn">📄 복제</button>
+          <button id="chEditBackup" type="button" class="btn">⬇️ 채널 백업</button>
+          <button id="chEditArchive" type="button" class="btn">보관</button>
+        </div>
+        <div class="row wrap">
+          <button id="chEditReset" type="button" class="btn hidden">↩️ 기본값으로 복원</button>
+          <button id="chEditDelete" type="button" class="btn danger">🗑️ 삭제</button>
+        </div>
+      </section>
     </section>
 
     <!-- ① 질문 탭 -->
@@ -242,12 +332,28 @@
 
       <div class="card">
         <h2>백업 / 복원</h2>
-        <p class="hint small">저장 기록은 이 브라우저에만 보관됩니다. 브라우저 데이터를 지우면 사라지니 가끔 백업하세요.</p>
+        <p class="hint small">저장 기록과 채널 설정은 이 브라우저에만 보관됩니다. 브라우저 데이터를 지우면 사라지니 가끔 백업하세요. 불러오기는 새 항목만 더하고, 지금 있는 기록은 지우거나 덮어쓰지 않아요.</p>
         <div class="row wrap">
           <button id="exportJson" type="button" class="btn">⬇️ 백업 파일 받기</button>
           <button id="importBtn" type="button" class="btn">⬆️ 백업 불러오기</button>
           <input id="importFile" type="file" hidden>
           <button id="deleteAll" type="button" class="btn danger">전체 삭제</button>
+        </div>
+        <p id="backupStatus" class="status-box hidden" role="status" aria-live="polite"></p>
+
+        <button id="moveToggle" type="button" class="fold-toggle" aria-expanded="false" aria-controls="moveBody">
+          <span>📱 브라우저를 바꿔 쓸 때 (예: 네이버 앱 → 크롬)</span><span class="fold-ico" aria-hidden="true">▾</span>
+        </button>
+        <div id="moveBody" class="hidden move-guide">
+          <p id="moveHere" class="install-env"></p>
+          <p class="hint small">저장 기록과 채널은 <b>브라우저마다 따로</b> 보관돼요. 네이버 앱에서 저장한 기록은 크롬·삼성 인터넷에서 보이지 않아요. 아래 순서로 옮기세요.</p>
+          <ol class="steps">
+            <li>기록이 있는 브라우저(예: 네이버 앱)에서 이 앱을 열고 <b>저장함 → ⬇️ 백업 파일 받기</b>를 누르세요. 파일은 보통 <b>내 파일 → 다운로드</b>에 저장돼요.</li>
+            <li>옮겨 갈 브라우저(예: 크롬, 삼성 인터넷)에서 같은 주소를 여세요: <b id="moveUrl"></b></li>
+            <li><b>저장함 → ⬆️ 백업 불러오기</b>를 누르고 받은 파일을 고르세요.</li>
+            <li>미리보기에서 불러올 내용을 확인하고 <b>불러오기</b>를 누르세요. 이미 있는 기록은 건너뛰고 새 기록만 더해져요.</li>
+          </ol>
+          <p class="hint small">원래 브라우저의 기록도 그대로 남아요. 앞으로는 브라우저 하나(홈 화면에 설치한 앱)를 정해서 쓰면 편해요.</p>
         </div>
       </div>
     </section>
@@ -269,6 +375,14 @@
   </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box">
+      <h2 id="modalTitle"></h2>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalActions" class="modal-actions"></div>
+    </div>
+  </div>
 
   <template id="answerTpl">
     <article class="answer-card">

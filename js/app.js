@@ -24,14 +24,145 @@
   // 탭마다 고유 번호 (여러 탭을 열었을 때 누가 저장했는지 구분)
   var TAB_ID = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-  // 콘텐츠 채널 (js/channels.js)
-  var CHANNELS = Array.isArray(window.ATS_CHANNELS) ? window.ATS_CHANNELS : [];
-  var CH = {};
-  CHANNELS.forEach(function (c) { CH[c.id] = c; });
-  function findTask(ch, taskId) {
-    if (!ch) return null;
-    for (var i = 0; i < ch.tasks.length; i++) if (ch.tasks[i].id === taskId) return ch.tasks[i];
+  // ---------- 콘텐츠 채널 (설정은 이 브라우저의 ats.channels.v1 에 저장) ----------
+  //  · js/channels.js 의 기본 채널 6개는 처음 한 번만 등록 (사용자가 지우거나 고친 채널은 되살리지 않음)
+  //  · 새 채널은 화면에서 추가 → 코드 수정·재배포 필요 없음, 개수 제한 없음
+  var CHX = window.ATS_CH;
+  var TASK_IDS = CHX.TASK_IDS;
+  var KEY_CHANNELS = 'ats.channels.v1';
+  var KEY_CHANNELS_BAD = 'ats.channels.corrupt.v1'; // 읽을 수 없게 된 채널 설정의 원본 보관
+  var KEY_CHFORM = 'ats.chform.v1'; // (sessionStorage) 작성 중인 채널 설정 화면 내용
+  var SAFE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
+  var PALETTE = ['#16a34a', '#2563eb', '#ca8a04', '#ea580c', '#9333ea', '#db2777', '#0891b2', '#dc2626', '#4f46e5', '#475569'];
+  var CH_TEXT = ['name', 'desc', 'emoji', 'age', 'gender', 'field', 'purpose', 'format', 'formatOther', 'length', 'tone', 'structure',
+    'subtitle', 'shooting', 'media', 'mustInclude', 'forbidden', 'lastLine', 'warning', 'descRule', 'hashtagRule', 'custom', 'topicLabel', 'highlights'];
+  var CH_MAX = { name: 60, emoji: 8, topicLabel: 20, lastLine: 200, formatOther: 40, age: 100, field: 200, length: 200 };
+
+  function clip(v, n) { v = typeof v === 'string' ? v.replace(/\r\n/g, '\n') : ''; return v.length > n ? v.slice(0, n) : v; }
+  function newChId() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  // 채널 한 개를 안전한 모양으로 (모르는 값·너무 긴 값 정리)
+  function normChannel(c) {
+    if (!c || typeof c !== 'object' || !SAFE_ID.test(String(c.id || ''))) return null;
+    var n = { id: String(c.id) };
+    CH_TEXT.forEach(function (k) { n[k] = clip(c[k], CH_MAX[k] || 3000); });
+    n.name = n.name.trim() || '이름 없는 채널';
+    if (!CHX.FORMATS[n.format]) n.format = '';
+    if (!CHX.GENDERS[n.gender]) n.gender = '';
+    if (!CHX.MEDIA[n.media]) n.media = '';
+    n.color = /^#[0-9a-fA-F]{6}$/.test(c.color || '') ? c.color.toLowerCase() : PALETTE[8];
+    n.verify = c.verify === true;
+    n.archived = c.archived === true;
+    n.builtin = CHX.defaultById(c.builtin) ? c.builtin : '';
+    n.createdAt = toTime(c.createdAt) || Date.now();
+    n.updatedAt = toTime(c.updatedAt) || n.createdAt;
+    n.tasks = {};
+    TASK_IDS.forEach(function (id) {
+      var t = c.tasks && c.tasks[id] && typeof c.tasks[id] === 'object' ? c.tasks[id] : {};
+      n.tasks[id] = { title: clip(t.title, 60), sub: clip(t.sub, 80), label: clip(t.label, 20), icon: clip(t.icon, 8), note: clip(t.note, 3000) };
+    });
+    return n;
+  }
+  // 설정 내용 비교용 (날짜·보관 상태·순서 제외)
+  function chSig(c) {
+    var o = {};
+    CH_TEXT.forEach(function (k) { o[k] = (c[k] || '').trim(); });
+    o.color = c.color; o.verify = !!c.verify;
+    o.tasks = {};
+    TASK_IDS.forEach(function (id) { var t = c.tasks[id] || {}; o.tasks[id] = [t.title || '', t.sub || '', t.label || '', t.icon || '', (t.note || '').trim()]; });
+    return JSON.stringify(o);
+  }
+  function normStore(d) {
+    var st = { v: 1, _rev: 0, list: [], removed: {}, seeded: [] };
+    if (!d || typeof d !== 'object' || !Array.isArray(d.list)) return null;
+    st._rev = typeof d._rev === 'number' && isFinite(d._rev) ? d._rev : 0;
+    var seen = {};
+    d.list.forEach(function (c) { var n = normChannel(c); if (n && !seen[n.id]) { seen[n.id] = true; st.list.push(n); } });
+    if (d.removed && typeof d.removed === 'object') {
+      Object.keys(d.removed).forEach(function (id) {
+        var r = d.removed[id];
+        if (SAFE_ID.test(id) && r && typeof r === 'object' && !seen[id]) st.removed[id] = { name: clip(r.name, 60), emoji: clip(r.emoji, 8), at: toTime(r.at) };
+      });
+    }
+    st.seeded = Array.isArray(d.seeded) ? d.seeded.filter(function (x) { return typeof x === 'string'; }) : [];
+    return st;
+  }
+  function seedStore() {
+    var now = Date.now();
+    var list = CHX.defaults().map(function (c) { c.builtin = c.id; c.createdAt = now; c.updatedAt = now; return normChannel(c); });
+    return { v: 1, _rev: 1, list: list, removed: {}, seeded: list.map(function (c) { return c.id; }) };
+  }
+  // 저장소에서 채널 설정 읽기. 처음이면 기본 채널 등록 (한 번만)
+  var chBroken = false;
+  function readChannelStore(init) {
+    var raw = null;
+    try { raw = localStorage.getItem(KEY_CHANNELS); } catch (e) { raw = null; }
+    if (raw === null) {
+      if (!init) return null;
+      var seeded = seedStore();
+      saveJSON(KEY_CHANNELS, seeded);
+      return seeded;
+    }
+    var parsed = null;
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+    var st = normStore(parsed);
+    if (st) return st;
+    if (!init) return null;
+    // 읽을 수 없는 설정: 원본을 따로 보관한 뒤 기본값으로 다시 시작
+    try { if (localStorage.getItem(KEY_CHANNELS_BAD) === null) localStorage.setItem(KEY_CHANNELS_BAD, raw); } catch (e) { /* 무시 */ }
+    chBroken = true;
+    var fresh = seedStore();
+    saveJSON(KEY_CHANNELS, fresh);
+    return fresh;
+  }
+  var chStore = readChannelStore(true);
+
+  function findCh(id) {
+    for (var i = 0; i < chStore.list.length; i++) if (chStore.list[i].id === id) return chStore.list[i];
     return null;
+  }
+  function activeChannels() { return chStore.list.filter(function (c) { return !c.archived; }); }
+  function archivedChannels() { return chStore.list.filter(function (c) { return c.archived; }); }
+
+  // 채널 설정 바꾸기: 매번 저장소에서 새로 읽은 뒤 바꿔서 기록 → 다른 탭이 바꾼 내용을 덮어쓰지 않음
+  // fn(store) 가 false 를 돌려주면 취소. 저장에 실패하면 아무것도 바뀌지 않음
+  function mutateChannels(fn) {
+    var fresh = readChannelStore(false) || chStore;
+    var next = JSON.parse(JSON.stringify(fresh));
+    if (fn(next) === false) return false;
+    next._rev = (fresh._rev || 0) + 1;
+    next._tab = TAB_ID;
+    next._at = Date.now();
+    if (!saveJSON(KEY_CHANNELS, next)) { chStore = fresh; return false; }
+    chStore = normStore(next);
+    return true;
+  }
+
+  // 기록에 남은 채널 정보 (삭제된 채널도 이름을 보여 줌)
+  function channelInfo(id, item) {
+    if (!id) return null;
+    var c = findCh(id);
+    if (c) return { id: id, name: c.name, emoji: c.emoji, color: c.color, state: c.archived ? 'archived' : 'active', ch: c };
+    var name = item && typeof item.channelName === 'string' && item.channelName.trim() ? item.channelName.trim() : '';
+    var emoji = item && typeof item.channelEmoji === 'string' ? item.channelEmoji : '';
+    var r = chStore.removed[id];
+    var d = CHX.defaultById(id);
+    if (!name && r) { name = r.name; emoji = emoji || r.emoji; }
+    if (!name && d) { name = d.name; emoji = emoji || d.emoji; }
+    if (!name) return null;
+    return { id: id, name: name, emoji: emoji || (d ? d.emoji : ''), color: d ? d.color : '', state: 'deleted', ch: null };
+  }
+  function taskTitle(id, taskId) {
+    var c = findCh(id) || CHX.defaultById(id);
+    var base = CHX.TASK_BASE[taskId];
+    if (!base) return '';
+    var t = c && c.tasks && c.tasks[taskId];
+    return (t && (t.title || '').trim()) || base.title;
+  }
+  function paint(el, id) {
+    var info = channelInfo(id);
+    if (info && info.color) el.style.setProperty('--c', info.color);
+    else el.style.removeProperty('--c');
   }
 
   // ---------- 상태 ----------
@@ -66,8 +197,8 @@
     AI_KEYS.forEach(function (k) { n.answers[k] = str(d.answers && d.answers[k]); });
     n.best = AIS[d.best] ? d.best : null;
     // 2.0: 어떤 채널·작업에서 시작했는지 (없으면 빠른 질문)
-    n.channel = CH[d.channel] ? d.channel : null;
-    n.task = n.channel && findTask(CH[n.channel], d.task) ? d.task : null;
+    n.channel = typeof d.channel === 'string' && SAFE_ID.test(d.channel) ? d.channel : null;
+    n.task = n.channel && TASK_IDS.indexOf(d.task) >= 0 ? d.task : null;
     return n;
   }
 
@@ -369,27 +500,51 @@
   var TABS = ['home', 'ask', 'compare', 'saved'];
   var currentChannel = null;
 
-  // name: home | ask | compare | saved | channel
-  // push: true 이면 방문 기록을 남겨 휴대폰 '뒤로 가기'로 돌아올 수 있게 함 (채널 화면)
-  function showTab(name, push) {
-    if (name === 'channel' && !currentChannel) name = 'home';
+  var editTarget = null;   // 채널 설정 화면에서 고치는 채널 id (null 이면 새 채널)
+  var currentTab = null;
+
+  function histDepth() { return history.state && typeof history.state.d === 'number' ? history.state.d : 0; }
+  function tabHash(name) {
+    if (name === 'channel') return '#channel/' + currentChannel;
+    if (name === 'manage') return '#channels';
+    if (name === 'chedit') return editTarget ? '#channel-edit/' + editTarget : '#channel-new';
+    return '#' + name;
+  }
+
+  // name: home | ask | compare | saved | channel | manage | chedit
+  // push: true 이면 방문 기록을 남겨 휴대폰 '뒤로 가기'로 돌아올 수 있게 함
+  // force: 채널 설정 화면의 저장 안 한 내용 확인을 건너뜀
+  function showTab(name, push, force) {
+    if (name === 'channel' && !findCh(currentChannel)) name = 'home';
+    if (currentTab === 'chedit' && name !== 'chedit' && !force && chForm && chForm.dirty) {
+      if (!confirm('저장하지 않은 채널 설정이 있어요.\n저장하지 않고 나갈까요?')) {
+        if (location.hash !== tabHash('chedit')) history.pushState(null, '', tabHash('chedit'));
+        return false;
+      }
+      discardChForm();
+    }
     $$('.tab-panel').forEach(function (p) { p.classList.toggle('active', p.id === 'tab-' + name); });
-    var navName = name === 'channel' ? 'home' : name;
+    var navName = ['channel', 'manage', 'chedit'].indexOf(name) >= 0 ? 'home' : name;
     $$('.nav-btn').forEach(function (b) {
       var on = b.dataset.tab === navName;
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    currentTab = name;
     if (name === 'home') { refreshSaved(); renderHome(); }
     if (name === 'channel') renderChannel();
+    if (name === 'manage') renderManage();
+    if (name === 'chedit') openChForm(editTarget);
     if (name === 'compare') renderQuestionPreview();
-    if (name === 'saved') { refreshSaved(); renderSaved(); renderRecovery(); }
+    if (name === 'saved') { refreshSaved(); renderSaved(); renderRecovery(); renderMoveGuide(); }
     window.scrollTo(0, 0);
-    var hash = name === 'channel' ? '#channel/' + currentChannel : '#' + name;
+    var hash = tabHash(name);
     if (location.hash !== hash) {
-      if (push) history.pushState(null, '', hash);
-      else history.replaceState(null, '', hash);
+      // 방문 기록 깊이를 함께 남김 → '뒤로' 버튼이 앱 밖으로 나가는지 알 수 있음
+      if (push) history.pushState({ d: histDepth() + 1 }, '', hash);
+      else history.replaceState({ d: histDepth() }, '', hash);
     }
+    return true;
   }
   $$('.nav-btn').forEach(function (b) {
     b.addEventListener('click', function () { showTab(b.dataset.tab); });
@@ -399,10 +554,17 @@
   function routeFromHash() {
     var h = (location.hash || '').replace('#', '');
     var m = /^channel\/([a-z0-9-]+)$/.exec(h);
-    if (m && CH[m[1]]) { currentChannel = m[1]; return 'channel'; }
+    if (m && findCh(m[1])) { currentChannel = m[1]; return 'channel'; }
+    if (h === 'channels') return 'manage';
+    m = /^channel-edit\/([a-z0-9-]+)$/.exec(h);
+    if (m && findCh(m[1])) { editTarget = m[1]; return 'chedit'; }
+    if (h === 'channel-new') { editTarget = null; return 'chedit'; }
     return TABS.indexOf(h) >= 0 ? h : 'home';
   }
-  window.addEventListener('popstate', function () { pushedChannel = false; showTab(routeFromHash()); });
+  window.addEventListener('popstate', function () {
+    if (typeof modalOpen === 'function' && modalOpen()) closeModal(true);
+    showTab(routeFromHash());
+  });
 
   // ---------- 질문 ----------
   var qEl = $('#question');
@@ -629,11 +791,18 @@
     };
   }
 
+  // 저장 기록에 채널 이름을 함께 남김 → 나중에 채널을 지워도 어떤 채널 기록인지 보임
+  function snapChannel(item) {
+    var info = channelInfo(item.channel, item);
+    if (info) { item.channelName = info.name; if (info.emoji) item.channelEmoji = info.emoji; }
+    return item;
+  }
+
   function channelLabel(item) {
-    var ch = CH[item && item.channel];
-    if (!ch) return '';
-    var t = findTask(ch, item.task);
-    return ch.emoji + ' ' + ch.short + (t ? ' · ' + t.title : '');
+    var info = channelInfo(item && item.channel, item);
+    if (!info) return '';
+    var t = item.task ? taskTitle(info.id, item.task) : '';
+    return (info.emoji ? info.emoji + ' ' : '') + info.name + (info.state === 'deleted' ? ' (삭제된 채널)' : '') + (t ? ' · ' + t : '');
   }
 
   function buildResultText(item) {
@@ -694,7 +863,7 @@
       best: r.best,
       memo: r.memo
     };
-    if (r.channel) { item.channel = r.channel; if (r.task) item.task = r.task; }
+    if (r.channel) { item.channel = r.channel; if (r.task) item.task = r.task; snapChannel(item); }
     refreshSaved();
     var before = saved.slice();
     var idx = saved.findIndex(function (s) { return s.id === item.id; });
@@ -745,6 +914,7 @@
     var label = channelLabel(state);
     el.className = 'task-label' + (label ? ' ch-' + state.channel : ' hidden');
     el.textContent = label;
+    paint(el, state.channel);
   }
 
   // ---------- 저장함 ----------
@@ -785,6 +955,7 @@
         var chTag = document.createElement('div');
         chTag.className = 'saved-ch ch-' + s.channel;
         chTag.textContent = chl;
+        paint(chTag, s.channel);
         li.appendChild(chTag);
       }
 
@@ -854,73 +1025,6 @@
     toast('모두 삭제했습니다.');
   });
 
-  // 백업 파일 내려받기
-  $('#exportJson').addEventListener('click', function () {
-    refreshSaved();
-    if (!saved.length) { toast('백업할 기록이 없습니다.'); return; }
-    var data = JSON.stringify({ app: 'ai-triple-studio', version: 1, exportedAt: new Date().toISOString(), items: saved }, null, 2);
-    var blob = new Blob([data], { type: 'application/json' });
-    var a = document.createElement('a');
-    var d = new Date();
-    a.href = URL.createObjectURL(blob);
-    a.download = 'ai-studio-backup-' + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '.json';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    toast('⬇️ 백업 파일을 내려받았습니다. (내 파일 > 다운로드)');
-  });
-
-  // 백업 불러오기 (중복 id는 건너뜀)
-  $('#importBtn').addEventListener('click', function () { $('#importFile').click(); });
-  $('#importFile').addEventListener('change', function (e) {
-    var file = e.target.files && e.target.files[0];
-    if (!file) return;
-    if (file.size > MAX_IMPORT_BYTES) {
-      toast('파일이 너무 큽니다. (최대 10MB)');
-      e.target.value = '';
-      return;
-    }
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var data = JSON.parse(reader.result);
-        var items = Array.isArray(data) ? data : data.items;
-        if (!Array.isArray(items)) throw new Error('형식 오류');
-        refreshSaved();
-        var before = saved.slice();
-        var ids = {};
-        saved.forEach(function (s) { ids[s.id] = true; });
-        var added = 0;
-        items.forEach(function (s) {
-          if (!s || typeof s !== 'object' || !s.id || ids[String(s.id)]) return;
-          var d = normalizeDraft(s);
-          var item = {
-            id: String(s.id),
-            createdAt: toTime(s.createdAt) || Date.now(),
-            question: d.question,
-            answers: d.answers,
-            best: d.best,
-            memo: d.memo
-          };
-          if (d.channel) { item.channel = d.channel; if (d.task) item.task = d.task; }
-          if (toTime(s.updatedAt)) item.updatedAt = toTime(s.updatedAt);
-          saved.push(item);
-          ids[item.id] = true;
-          added++;
-        });
-        saved.sort(function (a, b) { return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt); });
-        if (!saveJSON(KEY_SAVED, saved)) { saved = before; renderSaved(); e.target.value = ''; return; }
-        renderSaved();
-        toast(added ? '⬆️ ' + added + '개 기록을 불러왔습니다.' : '새로 불러올 기록이 없습니다. (이미 모두 있음)');
-      } catch (err) {
-        toast('백업 파일을 읽을 수 없습니다.');
-      }
-      e.target.value = '';
-    };
-    reader.readAsText(file);
-  });
-
-
   // =========================================================
   // 2.0 홈 화면 · 채널 화면
   // =========================================================
@@ -929,34 +1033,54 @@
     return t.length > n ? t.slice(0, n) + '…' : t;
   }
 
-  // 채널 카드 (한 번만 생성)
-  (function buildChannelGrid() {
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+
+  // 홈의 채널 카드 (보관하지 않은 채널, 사용자가 정한 순서) + 새 채널 추가 카드
+  function renderChannelGrid() {
     var grid = $('#channelGrid');
-    CHANNELS.forEach(function (c) {
-      var b = document.createElement('button');
+    grid.innerHTML = '';
+    activeChannels().forEach(function (c) {
+      var b = el('button', 'ch-card ch-' + c.id);
       b.type = 'button';
-      b.className = 'ch-card ch-' + c.id;
       b.dataset.channel = c.id;
-      var em = document.createElement('span'); em.className = 'ch-emoji'; em.textContent = c.emoji; em.setAttribute('aria-hidden', 'true');
-      var nm = document.createElement('span'); nm.className = 'ch-name'; nm.textContent = c.name;
-      var ds = document.createElement('span'); ds.className = 'ch-desc'; ds.textContent = c.desc;
-      if (c.verify) {
-        var vb = document.createElement('span'); vb.className = 'verify-badge'; vb.textContent = '검증 필수';
-        b.appendChild(vb);
-      }
-      b.appendChild(em); b.appendChild(nm); b.appendChild(ds);
+      b.style.setProperty('--c', c.color);
+      if (c.verify) b.appendChild(el('span', 'verify-badge', '검증 필수'));
+      var em = el('span', 'ch-emoji', c.emoji || '📺'); em.setAttribute('aria-hidden', 'true');
+      b.appendChild(em);
+      b.appendChild(el('span', 'ch-name', c.name));
+      b.appendChild(el('span', 'ch-desc', c.desc || CHX.formatLabel(c) || ''));
       b.addEventListener('click', function () { openChannel(c.id); });
       grid.appendChild(b);
     });
-  })();
+    var add = el('button', 'ch-card ch-add');
+    add.type = 'button';
+    add.id = 'chAddCard';
+    var ai = el('span', 'ch-emoji', '＋'); ai.setAttribute('aria-hidden', 'true');
+    add.appendChild(ai);
+    add.appendChild(el('span', 'ch-name', '새 채널 추가'));
+    add.appendChild(el('span', 'ch-desc', '내 유튜브 채널을 직접 만들어요'));
+    add.addEventListener('click', function () { openChEdit(null); });
+    grid.appendChild(add);
+    var arch = archivedChannels().length;
+    var note = $('#archivedNote');
+    note.classList.toggle('hidden', !arch);
+    note.textContent = '📦 보관된 채널 ' + arch + '개 보기 ›';
+  }
 
   function renderHome() {
+    renderChannelGrid();
     // 이어하기
     var card = $('#resumeCard');
     if (hasContent(state)) {
       var n = enabledKeys().filter(function (k) { return (state.answers[k] || '').trim(); }).length;
       var parts = [];
-      if (CH[state.channel]) parts.push(CH[state.channel].short);
+      var sinfo = channelInfo(state.channel);
+      if (sinfo) parts.push(sinfo.name);
       parts.push(state.question.trim() ? '“' + shorten(state.question, 40) + '”' : '(질문 없음)');
       parts.push('답변 ' + n + '개');
       $('#resumeInfo').textContent = parts.join(' · ');
@@ -973,11 +1097,11 @@
       b.type = 'button';
       b.className = 'recent-item';
       var t = document.createElement('span'); t.className = 'r-title';
-      var ch = CH[s.channel];
-      t.textContent = (ch ? ch.emoji + ' ' : '') + (shorten(s.question, 60) || '(질문 없음)');
+      var ch = channelInfo(s.channel, s);
+      t.textContent = (ch && ch.emoji ? ch.emoji + ' ' : '') + (shorten(s.question, 60) || '(질문 없음)');
       var m = document.createElement('span'); m.className = 'r-meta';
       var time = toTime(s.updatedAt) || toTime(s.createdAt);
-      m.textContent = [time ? formatDate(time) : '', ch ? ch.short : '빠른 질문', s.best && AIS[s.best] ? '⭐ ' + AIS[s.best].name : '']
+      m.textContent = [time ? formatDate(time) : '', ch ? ch.name + (ch.state === 'deleted' ? ' (삭제된 채널)' : '') : '빠른 질문', s.best && AIS[s.best] ? '⭐ ' + AIS[s.best].name : '']
         .filter(Boolean).join(' · ');
       b.appendChild(t); b.appendChild(m);
       b.addEventListener('click', function () { loadItem(s); });
@@ -998,63 +1122,60 @@
   $('#recentAll').addEventListener('click', function () { showTab('saved'); });
 
   // 홈에서 채널을 열면 방문 기록을 남김 → 휴대폰 '뒤로 가기'와 ‘‹ 홈’ 버튼이 같은 동작
-  var pushedChannel = false;
   function openChannel(id) {
     if (currentChannel !== id) $('#chTopic').value = '';
     currentChannel = id;
-    pushedChannel = true;
     showTab('channel', true);
   }
-  $('#chBack').addEventListener('click', function () {
-    if (pushedChannel) { pushedChannel = false; history.back(); }
-    else showTab('home'); // 채널 주소로 바로 들어온 경우: 앱 밖으로 나가지 않게
-  });
+  // 채널 주소로 바로 들어온 경우에는 '뒤로'가 앱 밖으로 나가지 않게 홈으로
+  $('#chBack').addEventListener('click', function () { goBackOr('home'); });
 
   function renderChannel() {
-    var c = CH[currentChannel];
+    var c = findCh(currentChannel);
     if (!c) return;
     $('#chHero').className = 'card ch-hero ch-' + c.id;
-    $('#chEmoji').textContent = c.emoji;
+    $('#chHero').style.setProperty('--c', c.color);
+    $('#chEmoji').textContent = c.emoji || '📺';
     $('#chName').textContent = c.name;
     $('#chDesc').textContent = c.desc;
+    $('#chArchived').classList.toggle('hidden', !c.archived);
     var rules = $('#chRules');
     rules.innerHTML = '';
-    c.rules.forEach(function (r) {
-      var li = document.createElement('li');
-      li.textContent = r;
-      rules.appendChild(li);
-    });
+    CHX.ruleChips(c).forEach(function (r) { rules.appendChild(el('li', null, r)); });
+    var warnText = (c.warning || '').trim() || (c.verify ? 'AI 답변은 틀리거나 오래된 정보일 수 있어요. 공식 자료로 꼭 확인하세요. 앱이 자동으로 사실을 확인해 주지는 않아요.' : '');
     var warn = $('#chWarn');
-    warn.textContent = c.warning ? '⚠️ ' + c.warning : '';
-    warn.classList.toggle('hidden', !c.warning);
+    warn.textContent = warnText ? '⚠️ ' + warnText : '';
+    warn.classList.toggle('hidden', !warnText);
+    $('#chTopic').placeholder = '예) ' + ((c.topicLabel || '').trim() || '주제') + '을(를) 입력하세요';
+    $('#chTopicLabel').textContent = ((c.topicLabel || '').trim() || '주제') + ' (선택)';
 
     var box = $('#chTasks');
     box.innerHTML = '';
     box.className = 'task-list ch-' + c.id;
-    c.tasks.forEach(function (t) {
-      var b = document.createElement('button');
+    CHX.taskList(c).forEach(function (t) {
+      var b = el('button', 'task-btn');
       b.type = 'button';
-      b.className = 'task-btn';
       b.dataset.task = t.id;
-      var ico = document.createElement('span'); ico.className = 't-ico'; ico.textContent = t.icon; ico.setAttribute('aria-hidden', 'true');
-      var body = document.createElement('span'); body.className = 't-body';
-      var tt = document.createElement('span'); tt.className = 't-title'; tt.textContent = t.title;
-      var st = document.createElement('span'); st.className = 't-sub'; st.textContent = t.sub;
-      body.appendChild(tt); body.appendChild(st);
-      var ar = document.createElement('span'); ar.className = 't-arrow'; ar.textContent = '›'; ar.setAttribute('aria-hidden', 'true');
+      var ico = el('span', 't-ico', t.icon); ico.setAttribute('aria-hidden', 'true');
+      var body = el('span', 't-body');
+      body.appendChild(el('span', 't-title', t.title));
+      body.appendChild(el('span', 't-sub', t.sub));
+      var ar = el('span', 't-arrow', '›'); ar.setAttribute('aria-hidden', 'true');
       b.appendChild(ico); b.appendChild(body); b.appendChild(ar);
       b.addEventListener('click', function () { applyTemplate(c.id, t.id); });
       box.appendChild(b);
     });
   }
+  $('#chSettings').addEventListener('click', function () { openChEdit(currentChannel); });
+  $('#chUnarchive').addEventListener('click', function () { restoreChannel(currentChannel); renderChannel(); });
 
   // ---------- 템플릿 적용 (기존 작성 내용 보호) ----------
   function applyTemplate(chId, taskId) {
-    var c = CH[chId];
-    var t = findTask(c, taskId);
-    if (!t) return;
+    var c = findCh(chId);
+    if (!c || TASK_IDS.indexOf(taskId) < 0) return;
     var topic = $('#chTopic').value.trim();
-    var text = t.prompt.replace(/\{주제\}/g, topic || '[주제]');
+    // 지금 저장된 채널 설정으로 기본 질문을 만듦 (설정을 고치면 바로 반영)
+    var text = CHX.buildPrompt(c, taskId, topic);
 
     var had = hasContent(state);
     if (had && !confirm('작성 중인 질문·답변이 있어요.\n새 템플릿으로 시작할까요?\n\n· 지금 내용은 질문 탭의 ‘되돌리기’로 되살릴 수 있어요.\n· 저장함에 저장한 기록은 그대로 남아요.')) return;
@@ -1120,7 +1241,7 @@
       e.preventDefault();
       deferred = e;
       btn.classList.remove('hidden');
-      $('#installGuide summary').textContent = '📲 앱으로 설치할 수 있어요';
+      $('#installTitle').textContent = '📲 앱으로 설치할 수 있어요';
     });
     btn.addEventListener('click', function () {
       if (!deferred) return;
@@ -1136,6 +1257,998 @@
       toast('✅ 홈 화면에 앱이 설치되었어요.');
     });
   })();
+
+  // =========================================================
+  // 2-1단계: 알림 창 (미리보기·확인·결과를 눈에 띄게 보여 줌)
+  // =========================================================
+  var modalOnClose = null;
+  // opts: { title, body: [Node|string], actions: [{ id, label, cls, onClick(returns false = 창 유지) }], onClose }
+  function showModal(opts) {
+    var m = $('#modal');
+    $('#modalTitle').textContent = opts.title || '';
+    var body = $('#modalBody');
+    body.innerHTML = '';
+    (opts.body || []).forEach(function (n) { body.appendChild(typeof n === 'string' ? el('p', null, n) : n); });
+    var acts = $('#modalActions');
+    acts.innerHTML = '';
+    (opts.actions || [{ label: '확인', cls: 'btn primary' }]).forEach(function (a) {
+      var b = makeBtn(a.label, a.cls || 'btn', function () {
+        var keep = a.onClick ? a.onClick() === false : false;
+        if (!keep) closeModal(true);
+      });
+      if (a.id) b.id = a.id;
+      acts.appendChild(b);
+    });
+    modalOnClose = opts.onClose || null;
+    m.classList.remove('hidden');
+    document.body.classList.add('modal-open');
+    var first = $('button', acts);
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); } }
+  }
+  function closeModal(byAction) {
+    $('#modal').classList.add('hidden');
+    document.body.classList.remove('modal-open');
+    var fn = modalOnClose;
+    modalOnClose = null;
+    if (!byAction && fn) fn();
+  }
+  function modalOpen() { return !$('#modal').classList.contains('hidden'); }
+  $('#modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && modalOpen()) closeModal(false); });
+  function infoList(lines) {
+    var ul = el('ul', 'modal-list');
+    lines.forEach(function (l) { if (l) ul.appendChild(el('li', null, l)); });
+    return ul;
+  }
+
+  // 화면에 계속 남는 결과 표시 (알림이 금방 사라져도 확인 가능)
+  function setStatus(target, kind, text) {
+    var box = $(target);
+    if (!box) return;
+    box.className = 'status-box ' + kind;
+    box.textContent = text + ' (' + formatDate(Date.now()) + ')';
+  }
+
+  // =========================================================
+  // 2-1단계: 채널 관리 화면
+  // =========================================================
+  function openManage(push) { showTab('manage', push !== false); }
+  $('#openManage').addEventListener('click', function () { openManage(); });
+  $('#archivedNote').addEventListener('click', function () { openManage(); });
+  $('#manageBack').addEventListener('click', function () { goBackOr('home'); });
+  $('#manageAdd').addEventListener('click', function () { openChEdit(null); });
+
+  // 방문 기록이 있으면 '뒤로', 없으면 지정 화면으로 (앱 밖으로 나가지 않게)
+  function goBackOr(name) {
+    if (histDepth() > 0) history.back();
+    else showTab(name);
+  }
+
+  function renderManage() {
+    var act = activeChannels();
+    var arch = archivedChannels();
+    $('#manageCount').textContent = '사용 중 ' + act.length + '개 · 보관 ' + arch.length + '개';
+    var ul = $('#manageList');
+    ul.innerHTML = '';
+    act.forEach(function (c, i) {
+      var li = el('li', 'mg-item');
+      li.style.setProperty('--c', c.color);
+      li.dataset.channel = c.id;
+      var head = el('div', 'mg-head');
+      var em = el('span', 'mg-emoji', c.emoji || '📺'); em.setAttribute('aria-hidden', 'true');
+      var tx = el('div', 'mg-text');
+      tx.appendChild(el('b', 'mg-name', c.name));
+      tx.appendChild(el('span', 'mg-sub', [CHX.formatLabel(c), (c.length || '').replace(/\s*\(.*\)$/, ''), c.verify ? '검증 필수' : '', c.builtin ? '기본 채널' : ''].filter(Boolean).join(' · ') || '설정 전'));
+      var order = el('div', 'mg-order');
+      var up = makeBtn('▲', 'btn sm mg-up', function () { moveChannel(c.id, -1); });
+      up.setAttribute('aria-label', c.name + ' 위로');
+      up.disabled = i === 0;
+      var dn = makeBtn('▼', 'btn sm mg-down', function () { moveChannel(c.id, 1); });
+      dn.setAttribute('aria-label', c.name + ' 아래로');
+      dn.disabled = i === act.length - 1;
+      order.appendChild(up); order.appendChild(dn);
+      head.appendChild(em); head.appendChild(tx); head.appendChild(order);
+      var row = el('div', 'row mg-actions');
+      row.appendChild(makeBtn('⚙️ 설정', 'btn sm mg-edit', function () { openChEdit(c.id); }));
+      row.appendChild(makeBtn('복제', 'btn sm mg-copy', function () { duplicateChannel(c.id); }));
+      row.appendChild(makeBtn('보관', 'btn sm mg-archive', function () { archiveChannel(c.id); }));
+      li.appendChild(head); li.appendChild(row);
+      ul.appendChild(li);
+    });
+    $('#manageEmpty').classList.toggle('hidden', act.length > 0);
+
+    var al = $('#archivedList');
+    al.innerHTML = '';
+    $('#archivedCount').textContent = arch.length + '개';
+    $('#archivedEmpty').classList.toggle('hidden', arch.length > 0);
+    arch.forEach(function (c) {
+      var li = el('li', 'mg-item archived');
+      li.style.setProperty('--c', c.color);
+      li.dataset.channel = c.id;
+      var head = el('div', 'mg-head');
+      var em = el('span', 'mg-emoji', c.emoji || '📺'); em.setAttribute('aria-hidden', 'true');
+      var tx = el('div', 'mg-text');
+      tx.appendChild(el('b', 'mg-name', c.name));
+      tx.appendChild(el('span', 'mg-sub', '보관됨 · 홈에는 보이지 않아요'));
+      head.appendChild(em); head.appendChild(tx);
+      var row = el('div', 'row mg-actions');
+      row.appendChild(makeBtn('복원', 'btn sm primary mg-restore', function () { restoreChannel(c.id); }));
+      row.appendChild(makeBtn('⚙️ 설정', 'btn sm mg-edit', function () { openChEdit(c.id); }));
+      row.appendChild(makeBtn('삭제', 'btn sm danger mg-delete', function () { deleteChannel(c.id); }));
+      li.appendChild(head); li.appendChild(row);
+      al.appendChild(li);
+    });
+
+    // 지운 기본 채널 다시 추가 (사용자가 직접 누를 때만)
+    var missing = CHX.defaults().filter(function (d) { return !findCh(d.id); });
+    $('#readdDefaults').classList.toggle('hidden', !missing.length);
+    $('#readdDefaults').textContent = '↩️ 지운 기본 채널 다시 추가 (' + missing.length + '개)';
+  }
+
+  function moveChannel(id, dir) {
+    var ok = mutateChannels(function (st) {
+      var act = st.list.filter(function (c) { return !c.archived; });
+      var i = act.findIndex(function (c) { return c.id === id; });
+      var j = i + dir;
+      if (i < 0 || j < 0 || j >= act.length) return false;
+      var a = st.list.indexOf(act[i]), b = st.list.indexOf(act[j]);
+      var tmp = st.list[a]; st.list[a] = st.list[b]; st.list[b] = tmp;
+    });
+    if (ok) {
+      renderManage();
+      var btn = $('#manageList [data-channel="' + id + '"] ' + (dir < 0 ? '.mg-up' : '.mg-down'));
+      if (btn && !btn.disabled) { try { btn.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } }
+      toast('순서를 바꿨어요.');
+    } else if (findCh(id)) renderManage();
+  }
+
+  function duplicateChannel(id, replace) {
+    var src = findCh(id);
+    if (!src) { renderManage(); return; }
+    var copyId = newChId();
+    var ok = mutateChannels(function (st) {
+      var i = st.list.findIndex(function (c) { return c.id === id; });
+      if (i < 0) return false;
+      var c = JSON.parse(JSON.stringify(st.list[i]));
+      c.id = copyId; c.name = clip(c.name + ' (복사본)', 60); c.builtin = ''; c.archived = false;
+      c.createdAt = c.updatedAt = Date.now();
+      st.list.splice(i + 1, 0, c);
+    });
+    if (!ok) { renderManage(); return; }
+    toast('📄 채널을 복제했어요. 이름을 바꿔 보세요.');
+    openChEdit(copyId, replace);
+  }
+
+  function archiveChannel(id) {
+    var c = findCh(id);
+    if (!c) { renderManage(); return; }
+    if (!confirm('‘' + c.name + '’ 채널을 보관할까요?\n· 홈 화면에서만 숨겨지고, 채널 관리 > 보관된 채널에서 언제든 복원할 수 있어요.\n· 이 채널로 만든 기록은 그대로 남아요.')) return;
+    if (mutateChannels(function (st) {
+      var x = st.list.find(function (k) { return k.id === id; });
+      if (!x) return false;
+      x.archived = true; x.updatedAt = Date.now();
+    })) toast('📦 ‘' + c.name + '’ 채널을 보관했어요.');
+    refreshChannelViews();
+  }
+
+  function restoreChannel(id) {
+    var c = findCh(id);
+    if (!c) { refreshChannelViews(); return; }
+    if (mutateChannels(function (st) {
+      var x = st.list.find(function (k) { return k.id === id; });
+      if (!x) return false;
+      x.archived = false; x.updatedAt = Date.now();
+    })) toast('✅ ‘' + c.name + '’ 채널을 홈 화면에 다시 표시해요.');
+    refreshChannelViews();
+  }
+
+  // 삭제: 보관을 먼저 권하고, 그래도 지우면 설정만 지움 (기록은 그대로, 이름은 기록에 남김)
+  function deleteChannel(id, after) {
+    var c = findCh(id);
+    if (!c) { refreshChannelViews(); return; }
+    var body = [
+      el('p', null, '‘' + c.name + '’ 채널을 어떻게 할까요?'),
+      infoList([
+        c.archived ? '' : '보관하면 홈에서만 숨겨지고 언제든 복원할 수 있어요. (추천)',
+        '삭제하면 이 채널의 설정이 지워지고 되돌릴 수 없어요.',
+        '어느 쪽이든 이 채널로 만든 질문·답변·대본 기록과 작성 중인 내용은 지워지지 않아요.',
+        '지우기 전에 ‘채널 백업’을 받아 두면 나중에 다시 불러올 수 있어요.'
+      ])
+    ];
+    var actions = [];
+    if (!c.archived) actions.push({ id: 'delArchive', label: '📦 보관하기', cls: 'btn primary', onClick: function () {
+      if (mutateChannels(function (st) { var x = st.list.find(function (k) { return k.id === id; }); if (!x) return false; x.archived = true; x.updatedAt = Date.now(); })) toast('📦 보관했어요.');
+      refreshChannelViews();
+      if (after) after('archived');
+    } });
+    actions.push({ id: 'delBackup', label: '⬇️ 채널 백업 받기', cls: 'btn', onClick: function () { exportChannels([id]); return false; } });
+    actions.push({ id: 'delConfirm', label: '🗑️ 삭제', cls: 'btn danger', onClick: function () {
+      var ok = mutateChannels(function (st) {
+        var i = st.list.findIndex(function (k) { return k.id === id; });
+        if (i < 0) return false;
+        var x = st.list[i];
+        st.removed[id] = { name: x.name, emoji: x.emoji, at: Date.now() };
+        st.list.splice(i, 1);
+      });
+      if (ok) toast('🗑️ ‘' + c.name + '’ 채널을 삭제했어요. 기록은 그대로 남아 있어요.');
+      if (currentChannel === id) currentChannel = null;
+      refreshChannelViews();
+      if (after && ok) after('deleted');
+    } });
+    actions.push({ id: 'delCancel', label: '취소', cls: 'btn ghost' });
+    showModal({ title: c.archived ? '채널 삭제' : '채널 보관 또는 삭제', body: body, actions: actions });
+  }
+
+  $('#readdDefaults').addEventListener('click', function () {
+    var missing = CHX.defaults().filter(function (d) { return !findCh(d.id); });
+    if (!missing.length) { renderManage(); return; }
+    var box = el('div', 'check-list');
+    missing.forEach(function (d) {
+      var lab = el('label', 'check-row');
+      var cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.value = d.id;
+      lab.appendChild(cb); lab.appendChild(el('span', null, d.emoji + ' ' + d.name));
+      box.appendChild(lab);
+    });
+    showModal({
+      title: '기본 채널 다시 추가',
+      body: [el('p', null, '처음 기본값으로 다시 추가해요. 지금 있는 채널은 바뀌지 않아요.'), box],
+      actions: [
+        { id: 'readdOk', label: '추가', cls: 'btn primary', onClick: function () {
+          var ids = $$('input:checked', box).map(function (x) { return x.value; });
+          if (!ids.length) return;
+          var ok = mutateChannels(function (st) {
+            ids.forEach(function (id) {
+              if (st.list.some(function (c) { return c.id === id; })) return;
+              var d = CHX.defaultById(id); if (!d) return;
+              d.builtin = id; d.createdAt = d.updatedAt = Date.now();
+              st.list.push(d);
+              delete st.removed[id];
+            });
+          });
+          if (ok) toast('✅ 기본 채널 ' + ids.length + '개를 다시 추가했어요.');
+          refreshChannelViews();
+        } },
+        { label: '취소', cls: 'btn ghost' }
+      ]
+    });
+  });
+
+  // 채널 설정이 바뀐 뒤 보이는 화면 다시 그리기
+  function refreshChannelViews() {
+    if (currentTab === 'home') renderHome();
+    if (currentTab === 'manage') renderManage();
+    if (currentTab === 'channel') { if (findCh(currentChannel)) renderChannel(); else showTab('home'); }
+    if (currentTab === 'chedit') chEditCheckRemote();
+    renderTaskLabel();
+  }
+
+  // =========================================================
+  // 2-1단계: 채널 설정 화면 (새 채널 / 수정)
+  // =========================================================
+  var OPT_FORMAT = [['', '지정 안 함'], ['shorts', '쇼츠'], ['long', '롱폼'], ['audio', '오디오 드라마'], ['other', '기타 (직접 입력)']];
+  var OPT_GENDER = [['', '지정 안 함'], ['all', '성별 무관'], ['female', '여성 중심'], ['male', '남성 중심']];
+  var OPT_MEDIA = [['', '지정 안 함'], ['both', '이미지·영상 모두 제작'], ['image', '이미지만 제작'], ['video', '영상만 제작'], ['none', '제작 안 함 (음성·글 중심)']];
+  var EMOJIS = ['📺', '🎬', '🎙️', '📚', '💡', '🏥', '💪', '🌿', '✈️', '🐶', '🎮', '🎵'];
+  // 화면에 보일 설정 항목 (필수는 채널 이름 하나뿐)
+  var CH_FORM = [
+    { id: 'basic', title: '기본 정보', open: true, fields: [
+      { k: 'name', label: '채널 이름 (필수)', type: 'text', max: 60, ph: '예) 건강 상식 쇼츠' },
+      { k: 'desc', label: '채널 설명', type: 'text', max: 200, ph: '예) 40~60대를 위한 쉬운 건강 상식' },
+      { k: 'emoji', label: '아이콘', type: 'emoji' },
+      { k: 'color', label: '대표 색상', type: 'color' },
+      { k: 'topicLabel', label: '주제 입력칸 이름', type: 'text', max: 20, ph: '예) 주제, 용어, 요리', hint: '채널 화면의 입력칸과 질문에 “이름: 내용”으로 들어가요. 비우면 ‘주제’.' },
+      { k: 'highlights', label: '채널 화면에 보일 핵심 포인트', type: 'lines', ph: '한 줄에 하나씩', hint: '시청자·길이·검증·마지막 줄은 자동으로 표시돼요.' }
+    ] },
+    { id: 'audience', title: '시청자·분야', fields: [
+      { k: 'age', label: '주요 시청자 연령', type: 'text', max: 100, ph: '예) 50~70대' },
+      { k: 'gender', label: '주요 시청자 성별', type: 'select', opts: OPT_GENDER },
+      { k: 'field', label: '콘텐츠 분야', type: 'text', max: 200, ph: '예) 건강, 요리, 경제' },
+      { k: 'purpose', label: '콘텐츠 제작 목적', type: 'area', ph: '예) 어려운 건강 정보를 쉽게 전달' }
+    ] },
+    { id: 'format', title: '영상 형식', fields: [
+      { k: 'format', label: '영상 유형', type: 'select', opts: OPT_FORMAT },
+      { k: 'formatOther', label: '기타 영상 유형', type: 'text', max: 40, ph: '예) 라이브, 브이로그', showIf: function (d) { return d.format === 'other'; } },
+      { k: 'length', label: '영상 길이', type: 'text', max: 200, ph: '예) 약 50초 / 10분 / 약 50분 낭독 분량' },
+      { k: 'media', label: '이미지 및 영상 제작 여부', type: 'select', opts: OPT_MEDIA }
+    ] },
+    { id: 'script', title: '대본 규칙', fields: [
+      { k: 'tone', label: '내레이션 말투', type: 'area', ph: '예) 친근한 존댓말, 쉬운 말' },
+      { k: 'structure', label: '대본 구성 방식', type: 'lines', ph: '예) 관심 끌기 → 핵심 → 정리' },
+      { k: 'subtitle', label: '자막 작성 규칙', type: 'lines', ph: '예) 한 줄 15자 이내, 핵심 단어 강조' },
+      { k: 'shooting', label: '촬영 방법', type: 'lines', ph: '예) 손만 나오는 탑뷰 촬영' }
+    ] },
+    { id: 'phrases', title: '꼭 넣을 문구·금지 표현', fields: [
+      { k: 'mustInclude', label: '필수 포함 문구', type: 'lines', ph: '한 줄에 하나씩', hint: '대본 초안 질문에 “반드시 그대로 넣기”로 들어가요.' },
+      { k: 'forbidden', label: '금지 표현', type: 'lines', ph: '한 줄에 하나씩' },
+      { k: 'lastLine', label: '대본 마지막 줄 고정 문구', type: 'text', max: 200, ph: '예) 구독과 좋아요 부탁드려요', hint: '대본 초안 질문에 “마지막 줄은 반드시 이 문구 그대로”로 들어가요. 띄어쓰기까지 그대로 써요.' }
+    ] },
+    { id: 'verify', title: '사실 검증', fields: [
+      { k: 'verify', label: '사실 검증 필수 채널', type: 'check', hint: '켜면 질문에 [확인 필요] 표시 요청이 들어가요. 앱이 사실을 자동으로 확인하지는 않으며, “검증 완료”로 표시하지 않아요.' },
+      { k: 'warning', label: '채널 화면 주의 문구', type: 'area', ph: '예) 금액은 공식 자료로 꼭 확인하세요' }
+    ] },
+    { id: 'upload', title: '설명란·해시태그', fields: [
+      { k: 'descRule', label: '설명란 작성 규칙', type: 'lines', ph: '예) 첫 줄에 핵심 요약, 출처 표기' },
+      { k: 'hashtagRule', label: '해시태그 작성 규칙', type: 'lines', ph: '예) 5개 이내, #쇼츠 포함' }
+    ] },
+    { id: 'custom', title: '기타 제작 규칙', fields: [
+      { k: 'custom', label: '사용자 지정 제작 규칙', type: 'lines', ph: '한 줄에 하나씩', hint: '작업 4가지 질문 모두에 들어가요.' }
+    ] },
+    { id: 'tasks', title: '작업별 추가 지시', fields: TASK_IDS.reduce(function (arr, id) {
+      var base = CHX.TASK_BASE[id];
+      arr.push({ k: 'tasks.' + id + '.title', label: base.icon + ' ' + base.title + ' · 작업 이름', type: 'text', max: 60, ph: base.title });
+      arr.push({ k: 'tasks.' + id + '.note', label: base.icon + ' ' + base.title + ' · 추가 지시', type: 'lines', ph: '비워 두면 기본 지시를 써요' });
+      return arr;
+    }, []) }
+  ];
+
+  var chForm = null; // { id, isNew, baseUpdated, data, dirty, open:{} }
+
+  function blankChannel() {
+    var c = normChannel({ id: newChId(), name: '새 채널', emoji: '📺', color: PALETTE[(chStore.list.length) % PALETTE.length] });
+    c.name = '';
+    return c;
+  }
+  function getK(d, k) {
+    if (k.indexOf('tasks.') === 0) { var p = k.split('.'); return (d.tasks[p[1]] || {})[p[2]] || ''; }
+    return d[k];
+  }
+  function setK(d, k, v) {
+    if (k.indexOf('tasks.') === 0) { var p = k.split('.'); d.tasks[p[1]][p[2]] = v; return; }
+    d[k] = v;
+  }
+
+  function openChEdit(id, replace) {
+    editTarget = id && findCh(id) ? id : null;
+    showTab('chedit', !replace);
+  }
+
+  // 화면 열기: 같은 채널을 고치던 중 앱이 닫혔다면 그 내용을 이어서 보여 줌
+  function openChForm(id) {
+    var c = id ? findCh(id) : null;
+    var pending = null;
+    try { pending = JSON.parse(sessionStorage.getItem(KEY_CHFORM) || 'null'); } catch (e) { pending = null; }
+    if (chForm && chForm.id === (c ? c.id : chForm.id) && (c ? !chForm.isNew : chForm.isNew)) { renderChForm(); return; }
+    if (pending && pending.data && ((c && pending.id === c.id && !pending.isNew) || (!c && pending.isNew))) {
+      var d = normChannel(pending.data);
+      if (d) {
+        chForm = { id: d.id, isNew: !!pending.isNew, baseUpdated: pending.baseUpdated || 0, data: d, dirty: true, open: { basic: true } };
+        renderChForm();
+        setStatus('#chEditNotice', 'warn', '저장하지 않고 나갔던 설정을 다시 불러왔어요. 저장하거나 취소하세요.');
+        return;
+      }
+    }
+    var data = c ? JSON.parse(JSON.stringify(c)) : blankChannel();
+    chForm = { id: data.id, isNew: !c, baseUpdated: c ? c.updatedAt : 0, data: data, dirty: false, open: { basic: true } };
+    renderChForm();
+  }
+  function discardChForm() {
+    chForm = null;
+    try { sessionStorage.removeItem(KEY_CHFORM); } catch (e) { /* 무시 */ }
+  }
+  function keepChForm() {
+    if (!chForm) return;
+    chForm.dirty = true;
+    try { sessionStorage.setItem(KEY_CHFORM, JSON.stringify({ id: chForm.id, isNew: chForm.isNew, baseUpdated: chForm.baseUpdated, data: chForm.data, at: Date.now() })); } catch (e) { /* 무시 */ }
+    updateChPreview();
+    updateSecCounts();
+  }
+
+  function fieldFilled(d, f) {
+    var v = getK(d, f.k);
+    if (f.type === 'check') return v === true;
+    if (f.k === 'color' || f.k === 'emoji') return false;
+    return typeof v === 'string' && v.trim() !== '';
+  }
+  function updateSecCounts() {
+    if (!chForm) return;
+    CH_FORM.forEach(function (sec) {
+      var n = sec.fields.filter(function (f) { return fieldFilled(chForm.data, f); }).length;
+      var badge = $('#sec-' + sec.id + ' .sec-count');
+      if (badge) badge.textContent = n ? n + '개 설정됨' : '비어 있음';
+      sec.fields.forEach(function (f) {
+        if (!f.showIf) return;
+        var w = $('[data-wrap="' + f.k + '"]');
+        if (w) w.classList.toggle('hidden', !f.showIf(chForm.data));
+      });
+    });
+  }
+
+  function renderChForm() {
+    var d = chForm.data;
+    var c = findCh(chForm.id);
+    $('#chEditTitle').textContent = chForm.isNew ? '새 채널 추가' : '채널 설정';
+    $('#chEditNotice').className = 'status-box hidden';
+    var box = $('#chEditForm');
+    box.innerHTML = '';
+    CH_FORM.forEach(function (sec) {
+      var wrap = el('section', 'card fold-sec');
+      wrap.id = 'sec-' + sec.id;
+      var btn = el('button', 'fold-btn');
+      btn.type = 'button';
+      var open = !!chForm.open[sec.id];
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.setAttribute('aria-controls', 'secb-' + sec.id);
+      btn.appendChild(el('span', 'fold-title', sec.title));
+      btn.appendChild(el('span', 'sec-count', ''));
+      var ico = el('span', 'fold-ico', '▾'); ico.setAttribute('aria-hidden', 'true');
+      btn.appendChild(ico);
+      var body = el('div', 'fold-body' + (open ? '' : ' hidden'));
+      body.id = 'secb-' + sec.id;
+      btn.addEventListener('click', function () {
+        var now = btn.getAttribute('aria-expanded') !== 'true';
+        btn.setAttribute('aria-expanded', now ? 'true' : 'false');
+        body.classList.toggle('hidden', !now);
+        chForm.open[sec.id] = now;
+      });
+      sec.fields.forEach(function (f) { body.appendChild(buildField(f, d)); });
+      wrap.appendChild(btn); wrap.appendChild(body);
+      box.appendChild(wrap);
+    });
+    // 관리 버튼 (기존 채널만)
+    var mg = $('#chEditManage');
+    mg.classList.toggle('hidden', chForm.isNew || !c);
+    $('#chEditReset').classList.toggle('hidden', !(c && c.builtin));
+    $('#chEditArchive').textContent = c && c.archived ? '복원' : '보관';
+    $('#chEditPreviewTask').value = 'script';
+    updateSecCounts();
+    updateChPreview();
+  }
+
+  function buildField(f, d) {
+    var w = el('div', 'field');
+    w.dataset.wrap = f.k;
+    var id = 'f-' + f.k.replace(/\./g, '-');
+    var v = getK(d, f.k);
+    if (f.type === 'check') {
+      var lab = el('label', 'check-row');
+      var cb = el('input'); cb.type = 'checkbox'; cb.id = id; cb.checked = v === true; cb.dataset.k = f.k;
+      cb.addEventListener('change', function () { setK(chForm.data, f.k, cb.checked); keepChForm(); });
+      lab.appendChild(cb); lab.appendChild(el('span', null, f.label));
+      w.appendChild(lab);
+      if (f.hint) w.appendChild(el('p', 'hint small', f.hint));
+      return w;
+    }
+    var l = el('label', 'field-label', f.label); l.htmlFor = id;
+    w.appendChild(l);
+    var input;
+    if (f.type === 'select') {
+      input = el('select', 'text-input');
+      f.opts.forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; input.appendChild(op); });
+      input.value = v || '';
+      input.addEventListener('change', function () { setK(chForm.data, f.k, input.value); keepChForm(); });
+    } else if (f.type === 'area' || f.type === 'lines') {
+      input = el('textarea', 'text-area');
+      input.rows = f.type === 'lines' ? 3 : 2;
+      input.value = v || '';
+      input.maxLength = 3000;
+      input.addEventListener('input', function () { setK(chForm.data, f.k, input.value); keepChForm(); });
+    } else if (f.type === 'emoji') {
+      input = el('input', 'text-input emoji-input');
+      input.type = 'text'; input.maxLength = 8; input.value = v || ''; input.autocomplete = 'off';
+      input.addEventListener('input', function () { setK(chForm.data, 'emoji', input.value.trim()); keepChForm(); });
+      var picks = el('div', 'pick-row');
+      EMOJIS.forEach(function (e) {
+        var b = makeBtn(e, 'pick-btn', function () { input.value = e; setK(chForm.data, 'emoji', e); keepChForm(); });
+        b.setAttribute('aria-label', '아이콘 ' + e);
+        picks.appendChild(b);
+      });
+      input.id = id;
+      w.appendChild(input); w.appendChild(picks);
+      return w;
+    } else if (f.type === 'color') {
+      var row = el('div', 'pick-row');
+      function mark() { $$('.swatch', row).forEach(function (s) { s.setAttribute('aria-pressed', s.dataset.color === chForm.data.color ? 'true' : 'false'); }); }
+      PALETTE.forEach(function (col) {
+        var b = makeBtn('', 'swatch', function () { chForm.data.color = col; custom.value = col; mark(); keepChForm(); });
+        b.dataset.color = col; b.style.setProperty('--sw', col);
+        b.setAttribute('aria-label', '색상 ' + col);
+        row.appendChild(b);
+      });
+      var custom = el('input', 'color-input'); custom.type = 'color'; custom.value = v || PALETTE[8]; custom.id = id;
+      custom.setAttribute('aria-label', '직접 고르기');
+      custom.addEventListener('input', function () { chForm.data.color = custom.value.toLowerCase(); mark(); keepChForm(); });
+      row.appendChild(custom);
+      w.appendChild(row);
+      mark();
+      return w;
+    } else {
+      input = el('input', 'text-input');
+      input.type = 'text'; input.value = v || ''; input.autocomplete = 'off';
+      if (f.max) input.maxLength = f.max;
+      input.addEventListener('input', function () { setK(chForm.data, f.k, input.value); keepChForm(); });
+    }
+    input.id = id;
+    input.dataset.k = f.k;
+    if (f.ph) input.placeholder = f.ph;
+    w.appendChild(input);
+    if (f.hint) w.appendChild(el('p', 'hint small', f.hint));
+    return w;
+  }
+
+  function updateChPreview() {
+    if (!chForm) return;
+    var t = $('#chEditPreviewTask').value || 'script';
+    var d = JSON.parse(JSON.stringify(chForm.data));
+    if (!d.name.trim()) d.name = '새 채널';
+    $('#chEditPreview').textContent = CHX.buildPrompt(d, t, '');
+  }
+  $('#chEditPreviewTask').addEventListener('change', updateChPreview);
+
+  // 다른 탭에서 지금 고치는 채널이 바뀌었는지 알려 줌 (저장할 때 다시 물어봄)
+  function chEditCheckRemote() {
+    if (!chForm || chForm.isNew) return;
+    var c = findCh(chForm.id);
+    if (!c) setStatus('#chEditNotice', 'warn', '다른 탭(창)에서 이 채널이 삭제되었어요. 저장하면 이 내용으로 다시 만들어요.');
+    else if (c.updatedAt !== chForm.baseUpdated) setStatus('#chEditNotice', 'warn', '다른 탭(창)에서 이 채널 설정이 바뀌었어요. 저장할 때 어떻게 할지 물어볼게요.');
+  }
+
+  function saveChForm() {
+    if (!chForm) return;
+    var d = normChannel(chForm.data);
+    if (!d || !(chForm.data.name || '').trim()) {
+      var sec = $('#sec-basic .fold-btn');
+      if (sec && sec.getAttribute('aria-expanded') !== 'true') sec.click();
+      var n = $('#f-name'); if (n) n.focus();
+      toast('채널 이름을 입력해 주세요.');
+      setStatus('#chEditNotice', 'error', '채널 이름은 꼭 필요해요. 다른 항목은 비워 둬도 돼요.');
+      return;
+    }
+    d.name = chForm.data.name.trim();
+    var form = chForm;
+    var result = '';
+    var ok = mutateChannels(function (st) {
+      var i = st.list.findIndex(function (c) { return c.id === d.id; });
+      var now = Date.now();
+      if (form.isNew) {
+        d.createdAt = d.updatedAt = now; d.archived = false; d.builtin = '';
+        st.list.push(d);
+        result = 'new';
+        return;
+      }
+      if (i < 0) {
+        if (!confirm('다른 탭(창)에서 이 채널이 삭제되었어요.\n지금 수정한 내용으로 채널을 다시 만들까요?')) return false;
+        d.updatedAt = now;
+        st.list.push(d);
+        delete st.removed[d.id];
+        result = 'recreated';
+        return;
+      }
+      var cur = st.list[i];
+      if (cur.updatedAt !== form.baseUpdated && chSig(normChannel(cur)) !== chSig(d)) {
+        if (!confirm('다른 탭(창)에서 이 채널 설정이 먼저 바뀌었어요.\n\n[확인] 내 수정 내용으로 저장해요. 다른 탭에서 바꾼 설정은 ‘보관된 채널’에 사본으로 남겨요.\n[취소] 저장하지 않아요.')) return false;
+        var other = JSON.parse(JSON.stringify(cur));
+        other.id = newChId(); other.name = clip(cur.name + ' (다른 탭 수정본)', 60); other.archived = true; other.builtin = '';
+        st.list.splice(i + 1, 0, other);
+        result = 'conflict';
+      }
+      d.archived = cur.archived; d.builtin = cur.builtin; d.createdAt = cur.createdAt; d.updatedAt = now;
+      st.list[i] = d;
+      if (!result) result = 'saved';
+    });
+    if (!ok) {
+      if (result === '' && !findCh(d.id) && !form.isNew) { /* 사용자가 취소 */ }
+      setStatus('#chEditNotice', 'error', '저장하지 않았어요. 저장 공간이 부족하거나 취소했어요. 기존 채널 설정은 그대로예요.');
+      return;
+    }
+    discardChForm();
+    toast({ new: '✅ 새 채널을 추가했어요.', recreated: '✅ 채널을 다시 만들었어요.', conflict: '✅ 저장했어요. 다른 탭 수정본은 보관된 채널에 있어요.', saved: '✅ 채널 설정을 저장했어요. 기본 질문에 바로 반영돼요.' }[result]);
+    if (result === 'new' || result === 'recreated') {
+      // 설정 화면 자리를 새 채널 화면으로 바꿈 ('뒤로'는 원래 있던 화면으로)
+      currentChannel = d.id;
+      $('#chTopic').value = '';
+      showTab('channel', false, true);
+      return;
+    }
+    leaveChEdit();
+  }
+  function leaveChEdit() {
+    currentTab = 'chedit-closed';
+    if (histDepth() > 0) history.back();
+    else showTab(findCh(currentChannel) ? 'channel' : 'manage', false, true);
+  }
+  $('#chEditSave').addEventListener('click', saveChForm);
+  $('#chEditSave2').addEventListener('click', saveChForm);
+  $('#chEditCancel').addEventListener('click', function () {
+    if (chForm && chForm.dirty && !confirm('수정한 내용을 저장하지 않고 닫을까요?')) return;
+    discardChForm();
+    leaveChEdit();
+  });
+  $('#chEditCopy').addEventListener('click', function () {
+    if (!chForm) return;
+    if (chForm.dirty && !confirm('저장하지 않은 수정 내용은 복제되지 않아요. 저장된 설정으로 복제할까요?')) return;
+    var id = chForm.id;
+    discardChForm();
+    currentTab = 'chedit-closed';
+    duplicateChannel(id, true);
+  });
+  $('#chEditBackup').addEventListener('click', function () { if (chForm) exportChannels([chForm.id]); });
+  $('#chEditArchive').addEventListener('click', function () {
+    if (!chForm) return;
+    var c = findCh(chForm.id);
+    if (!c) return;
+    if (c.archived) restoreChannel(c.id); else archiveChannel(c.id);
+    var n = findCh(chForm.id);
+    if (n) { chForm.baseUpdated = n.updatedAt; chForm.data.archived = n.archived; }
+    $('#chEditArchive').textContent = n && n.archived ? '복원' : '보관';
+  });
+  $('#chEditDelete').addEventListener('click', function () {
+    if (!chForm) return;
+    var id = chForm.id;
+    deleteChannel(id, function (what) {
+      if (what === 'deleted') { discardChForm(); currentTab = 'chedit-closed'; showTab('manage', false, true); }
+      else { var n = findCh(id); if (n && chForm) { chForm.baseUpdated = n.updatedAt; $('#chEditArchive').textContent = n.archived ? '복원' : '보관'; } }
+    });
+  });
+  $('#chEditReset').addEventListener('click', function () {
+    if (!chForm) return;
+    var c = findCh(chForm.id);
+    var def = c && CHX.defaultById(c.builtin);
+    if (!def) return;
+    if (!confirm('‘' + c.name + '’ 채널을 처음 기본값으로 되돌릴까요?\n· 이 채널에서 고친 설정이 모두 기본값으로 바뀌어요.\n· 저장 기록과 작성 중인 내용은 그대로예요.\n· 지금 설정을 남기려면 먼저 ‘채널 백업’을 받으세요.')) return;
+    var ok = mutateChannels(function (st) {
+      var i = st.list.findIndex(function (k) { return k.id === c.id; });
+      if (i < 0) return false;
+      var cur = st.list[i];
+      def.id = cur.id; def.builtin = cur.builtin; def.archived = cur.archived; def.createdAt = cur.createdAt; def.updatedAt = Date.now();
+      st.list[i] = def;
+    });
+    if (!ok) return;
+    discardChForm();
+    toast('↩️ 기본값으로 되돌렸어요.');
+    openChForm(c.id);
+  });
+
+  // =========================================================
+  // 백업 / 복원 (2-1단계: 채널 포함, 미리보기·확인, 결과를 분명하게 표시)
+  //  · 불러오기는 "새 항목 더하기"만 함: 지금 있는 기록·채널은 지우거나 덮어쓰지 않음
+  // =========================================================
+  function stamp() {
+    var d = new Date();
+    return d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2);
+  }
+  function downloadJSON(obj, filename) {
+    var blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function safeName(name) { return (name || 'channel').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 30); }
+
+  // 전체 백업: 저장 기록 + 채널 설정
+  $('#exportJson').addEventListener('click', function () {
+    refreshSaved();
+    chStore = readChannelStore(false) || chStore;
+    var data = { app: 'ai-triple-studio', version: 2, kind: 'full', exportedAt: new Date().toISOString(), items: saved,
+      channels: { list: chStore.list, removed: chStore.removed } };
+    downloadJSON(data, 'ai-studio-backup-' + stamp() + '.json');
+    var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 내 파일 > 다운로드)';
+    toast(msg);
+    setStatus('#backupStatus', 'ok', msg);
+  });
+
+  // 채널 백업: 고른 채널만 (ids 가 없으면 모든 채널)
+  function exportChannels(ids) {
+    chStore = readChannelStore(false) || chStore;
+    var list = ids ? chStore.list.filter(function (c) { return ids.indexOf(c.id) >= 0; }) : chStore.list;
+    if (!list.length) { toast('백업할 채널이 없어요.'); return; }
+    var data = { app: 'ai-triple-studio', version: 2, kind: 'channels', exportedAt: new Date().toISOString(), channels: { list: list } };
+    var fname = list.length === 1 ? 'ai-studio-channel-' + safeName(list[0].name) + '-' + stamp() + '.json' : 'ai-studio-channels-' + stamp() + '.json';
+    downloadJSON(data, fname);
+    var msg = '⬇️ 채널 ' + list.length + '개를 백업 파일로 내려받았어요. (내 파일 > 다운로드)';
+    toast(msg);
+    setStatus(currentTab === 'chedit' ? '#chEditNotice' : '#chBackupStatus', 'ok', msg);
+  }
+  $('#chExportAll').addEventListener('click', function () { exportChannels(null); });
+
+  // ---- 파일 고르기 (취소도 알려 줌) ----
+  var pick = { active: false, timer: null, ctx: 'saved' };
+  function statusTarget() { return pick.ctx === 'channels' ? '#chBackupStatus' : '#backupStatus'; }
+  function startPick(ctx) {
+    var input = $('#importFile');
+    pick.ctx = ctx;
+    pick.active = true;
+    clearTimeout(pick.timer);
+    input.value = '';
+    setStatus(statusTarget(), 'info', '📂 백업 파일을 고르는 중이에요…');
+    input.click();
+  }
+  function pickCancelled() {
+    if (!pick.active) return;
+    pick.active = false;
+    var msg = '파일 선택을 취소했어요. 아무것도 바뀌지 않았어요.';
+    toast(msg);
+    setStatus(statusTarget(), 'info', '↩️ ' + msg);
+  }
+  $('#importBtn').addEventListener('click', function () { startPick('saved'); });
+  $('#chImport').addEventListener('click', function () { startPick('channels'); });
+  // 최신 브라우저: 취소 신호
+  $('#importFile').addEventListener('cancel', pickCancelled);
+  // 그 밖의 브라우저: 화면으로 돌아왔는데 파일이 오지 않으면 취소로 봄
+  function pickReturned() {
+    if (!pick.active) return;
+    clearTimeout(pick.timer);
+    pick.timer = setTimeout(function () {
+      var input = $('#importFile');
+      if (pick.active && !(input.files && input.files.length)) pickCancelled();
+    }, 1500);
+  }
+  window.addEventListener('focus', pickReturned);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') pickReturned(); });
+
+  function importFail(msg) {
+    toast(msg);
+    setStatus(statusTarget(), 'error', '❌ ' + msg + ' 지금 기록과 채널은 그대로예요.');
+    showModal({ title: '❌ 불러오지 못했어요', body: [el('p', null, msg), el('p', 'hint', '지금 저장된 기록과 채널은 바뀌지 않았어요.')], actions: [{ id: 'modalOk', label: '확인', cls: 'btn primary' }] });
+  }
+
+  $('#importFile').addEventListener('change', function (e) {
+    pick.active = false;
+    clearTimeout(pick.timer);
+    var file = e.target.files && e.target.files[0];
+    if (!file) { pick.active = true; pickCancelled(); return; }
+    if (file.size > MAX_IMPORT_BYTES) {
+      e.target.value = '';
+      importFail('파일이 너무 큽니다. (최대 10MB)');
+      return;
+    }
+    setStatus(statusTarget(), 'info', '📂 ‘' + file.name + '’ 파일을 읽는 중이에요…');
+    var reader = new FileReader();
+    reader.onerror = function () { importFail('백업 파일을 읽을 수 없습니다. 파일을 다시 받아 보세요.'); };
+    reader.onload = function () {
+      e.target.value = '';
+      var data;
+      try { data = JSON.parse(reader.result); } catch (err) { importFail('백업 파일을 읽을 수 없습니다. (손상되었거나 백업 파일이 아니에요)'); return; }
+      var parsed = parseBackup(data);
+      if (!parsed) { importFail('백업 파일을 읽을 수 없습니다. (AI 트리플 스튜디오 백업 형식이 아니에요)'); return; }
+      parsed.fileName = file.name;
+      previewImport(parsed);
+    };
+    reader.readAsText(file);
+  });
+
+  // 백업 파일 해석: 1.0(기록만), 2.0 1단계(기록+채널 정보), 2-1단계(기록+채널 설정), 채널 백업
+  function parseBackup(data) {
+    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '';
+    if (Array.isArray(data)) items = data;
+    else if (data && typeof data === 'object') {
+      if (Array.isArray(data.items)) items = data.items;
+      if (data.channels && typeof data.channels === 'object' && Array.isArray(data.channels.list)) {
+        chs = data.channels.list;
+        removed = data.channels.removed && typeof data.channels.removed === 'object' ? data.channels.removed : {};
+      }
+      kind = data.kind === 'channels' ? 'channels' : (data.version === 2 ? 'full' : 'v1');
+      exportedAt = typeof data.exportedAt === 'string' ? data.exportedAt : '';
+    }
+    if (!items && !chs.length) return null;
+    var cleanItems = [];
+    (items || []).forEach(function (s) {
+      if (!s || typeof s !== 'object' || !s.id) return;
+      var d = normalizeDraft(s);
+      var item = { id: String(s.id).slice(0, 80), createdAt: toTime(s.createdAt) || Date.now(), question: d.question, answers: d.answers, best: d.best, memo: d.memo };
+      if (d.channel) {
+        item.channel = d.channel;
+        if (d.task) item.task = d.task;
+        if (typeof s.channelName === 'string' && s.channelName.trim()) item.channelName = clip(s.channelName.trim(), 60);
+        if (typeof s.channelEmoji === 'string' && s.channelEmoji) item.channelEmoji = clip(s.channelEmoji, 8);
+      }
+      if (toTime(s.updatedAt)) item.updatedAt = toTime(s.updatedAt);
+      cleanItems.push(item);
+    });
+    var cleanChs = [];
+    var seen = {};
+    chs.forEach(function (c) { var n = normChannel(c); if (n && !seen[n.id]) { seen[n.id] = true; cleanChs.push(n); } });
+    var cleanRemoved = normStore({ list: [], removed: removed }).removed;
+    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items };
+  }
+
+  function itemSig(s) { return JSON.stringify([s.question || '', s.answers.claude || '', s.answers.chatgpt || '', s.answers.gemini || '', s.memo || '', s.best || null]); }
+
+  // 지금 저장된 내용과 비교해 무엇이 새로 더해지는지 계산
+  function planImport(parsed) {
+    var cur = readSaved();
+    var byId = {};
+    cur.forEach(function (s) { byId[s.id] = s; });
+    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0 };
+    parsed.items.forEach(function (s) {
+      var c = byId[s.id];
+      if (!c) plan.newItems.push(s);
+      else if (itemSig(normalizeDraft(c)) === itemSig(normalizeDraft(s))) plan.sameItems++;
+      else plan.diffItems.push(s);
+    });
+    var st = readChannelStore(false) || chStore;
+    var names = {};
+    st.list.forEach(function (c) { names[c.name.trim()] = true; });
+    parsed.channels.forEach(function (c) {
+      var ex = st.list.find(function (k) { return k.id === c.id; });
+      if (!ex) { plan.newChs.push(c); if (names[c.name.trim()]) plan.nameClash++; }
+      else if (chSig(ex) === chSig(c)) plan.sameChs++;
+      else plan.diffChs.push(c);
+    });
+    return plan;
+  }
+
+  var KIND_LABEL = { v1: '예전 백업 (기록만)', full: '전체 백업 (기록 + 채널)', channels: '채널 백업' };
+  function previewImport(parsed) {
+    var plan = planImport(parsed);
+    var body = [];
+    var when = parsed.exportedAt && !isNaN(Date.parse(parsed.exportedAt)) ? formatDate(Date.parse(parsed.exportedAt)) : '알 수 없음';
+    body.push(infoList(['파일: ' + parsed.fileName, '종류: ' + KIND_LABEL[parsed.kind], '백업한 날짜: ' + when]));
+    var opts = {};
+    function check(id, label, checked) {
+      var lab = el('label', 'check-row');
+      var cb = el('input'); cb.type = 'checkbox'; cb.id = id; cb.checked = checked;
+      lab.appendChild(cb); lab.appendChild(el('span', null, label));
+      opts[id] = cb;
+      return lab;
+    }
+    var hasItems = plan.newItems.length || plan.diffItems.length;
+    if (parsed.items.length) {
+      var sec = el('div', 'modal-sec');
+      sec.appendChild(el('h3', null, '🗂️ 저장 기록 ' + parsed.items.length + '개'));
+      sec.appendChild(infoList([
+        '새 기록: ' + plan.newItems.length + '개',
+        plan.sameItems ? '이미 있는 기록: ' + plan.sameItems + '개 (건너뜀)' : '',
+        plan.diffItems.length ? '같은 기록인데 내용이 다른 것: ' + plan.diffItems.length + '개 (기본: 건너뜀)' : ''
+      ]));
+      if (hasItems) sec.appendChild(check('impItems', '새 기록 불러오기', pick.ctx !== 'channels' || !parsed.channels.length));
+      if (plan.diffItems.length) sec.appendChild(check('impItemCopies', '내용이 다른 기록도 사본으로 추가 (지금 기록은 그대로)', false));
+      body.push(sec);
+    }
+    var hasChs = plan.newChs.length || plan.diffChs.length;
+    if (parsed.channels.length) {
+      var cs = el('div', 'modal-sec');
+      cs.appendChild(el('h3', null, '🎬 채널 ' + parsed.channels.length + '개'));
+      cs.appendChild(infoList([
+        '새 채널: ' + plan.newChs.length + '개' + (plan.nameClash ? ' (이름이 같은 채널 ' + plan.nameClash + '개는 이름 뒤에 ‘(가져옴)’을 붙여요)' : ''),
+        plan.sameChs ? '이미 있는 채널: ' + plan.sameChs + '개 (건너뜀)' : '',
+        plan.diffChs.length ? '같은 채널인데 설정이 다른 것: ' + plan.diffChs.length + '개 (기본: 건너뜀)' : ''
+      ]));
+      if (plan.newChs.length) {
+        var lst = el('div', 'check-list');
+        plan.newChs.forEach(function (c) { lst.appendChild(check('impCh-' + c.id, (c.emoji ? c.emoji + ' ' : '') + c.name + (c.archived ? ' (보관됨)' : ''), true)); });
+        cs.appendChild(el('p', 'hint small', '불러올 채널을 고르세요.'));
+        cs.appendChild(lst);
+      }
+      if (plan.diffChs.length) cs.appendChild(check('impChCopies', '설정이 다른 채널도 사본으로 추가 (보관된 채널에 넣어요, 지금 채널은 그대로)', false));
+      body.push(cs);
+    }
+    if (!hasItems && !hasChs) {
+      var none = '새로 불러올 기록이 없습니다. (이미 모두 있음)';
+      toast(none);
+      setStatus(statusTarget(), 'info', 'ℹ️ ' + none + ' 바뀐 것은 없어요.');
+      body.push(el('p', 'status-box info', 'ℹ️ 이 파일의 내용은 이미 모두 있어요. 바뀐 것은 없어요.'));
+      showModal({ title: '새로 불러올 내용이 없어요', body: body, actions: [{ id: 'modalOk', label: '확인', cls: 'btn primary' }] });
+      return;
+    }
+    body.push(el('p', 'hint small', '🛡️ 지금 있는 기록과 채널은 지우거나 바꾸지 않아요. 고른 새 항목만 더해요.'));
+    showModal({
+      title: '백업 불러오기 미리보기',
+      body: body,
+      actions: [
+        { id: 'modalOk', label: '불러오기', cls: 'btn primary', onClick: function () {
+          var choice = {
+            items: opts.impItems ? opts.impItems.checked : false,
+            itemCopies: opts.impItemCopies ? opts.impItemCopies.checked : false,
+            chIds: plan.newChs.filter(function (c) { return opts['impCh-' + c.id] && opts['impCh-' + c.id].checked; }).map(function (c) { return c.id; }),
+            chCopies: opts.impChCopies ? opts.impChCopies.checked : false
+          };
+          setTimeout(function () { applyImport(parsed, choice); }, 0);
+        } },
+        { id: 'modalCancel', label: '취소', cls: 'btn ghost', onClick: function () { importCancelled(); } }
+      ],
+      onClose: importCancelled
+    });
+  }
+  function importCancelled() {
+    var msg = '불러오기를 취소했어요. 아무것도 바뀌지 않았어요.';
+    toast(msg);
+    setStatus(statusTarget(), 'info', '↩️ ' + msg);
+  }
+
+  function applyImport(parsed, choice) {
+    // 확인 사이에 다른 탭이 바꿨을 수 있으므로 다시 계산
+    var plan = planImport(parsed);
+    var addItems = [];
+    if (choice.items) addItems = plan.newItems.slice();
+    if (choice.itemCopies) plan.diffItems.forEach(function (s) {
+      var c = JSON.parse(JSON.stringify(s));
+      c.id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      addItems.push(c);
+    });
+    var addChs = plan.newChs.filter(function (c) { return choice.chIds.indexOf(c.id) >= 0; });
+    var copyChs = choice.chCopies ? plan.diffChs : [];
+
+    var beforeSaved = readSaved();
+    var savedOk = true;
+    if (addItems.length) {
+      var next = beforeSaved.concat(addItems);
+      next.sort(function (a, b) { return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt); });
+      savedOk = saveJSON(KEY_SAVED, next);
+    }
+    var chOk = true, renamed = 0;
+    if (savedOk && (addChs.length || copyChs.length || Object.keys(parsed.removed).length)) {
+      chOk = mutateChannels(function (st) {
+        var names = {};
+        st.list.forEach(function (c) { names[c.name.trim()] = true; });
+        addChs.forEach(function (c) {
+          if (st.list.some(function (k) { return k.id === c.id; })) return;
+          var n = JSON.parse(JSON.stringify(c));
+          if (names[n.name.trim()]) { n.name = clip(n.name + ' (가져옴)', 60); renamed++; }
+          names[n.name.trim()] = true;
+          delete st.removed[n.id];
+          st.list.push(n);
+        });
+        copyChs.forEach(function (c) {
+          var n = JSON.parse(JSON.stringify(c));
+          n.id = newChId(); n.name = clip(n.name + ' (가져옴)', 60); n.archived = true; n.builtin = '';
+          st.list.push(n);
+        });
+        // 삭제된 채널 이름 기록은 비어 있는 것만 더함 (기존 것은 그대로)
+        Object.keys(parsed.removed).forEach(function (id) {
+          if (!st.removed[id] && !st.list.some(function (k) { return k.id === id; })) st.removed[id] = parsed.removed[id];
+        });
+      });
+      if (!chOk && addItems.length) saveJSON(KEY_SAVED, beforeSaved); // 채널 저장 실패 → 기록도 원래대로
+    }
+    refreshSaved();
+    renderSaved();
+    refreshChannelViews();
+    if (!savedOk || !chOk) {
+      importFail('저장 공간이 부족하거나 저장이 막혀 있어 불러오지 못했어요.');
+      return;
+    }
+    var parts = [];
+    if (addItems.length) parts.push('기록 ' + addItems.length + '개');
+    if (addChs.length) parts.push('채널 ' + addChs.length + '개');
+    if (copyChs.length) parts.push('채널 사본 ' + copyChs.length + '개(보관됨)');
+    var skipped = plan.sameItems + plan.sameChs + (choice.itemCopies ? 0 : plan.diffItems.length) + (choice.chCopies ? 0 : plan.diffChs.length);
+    var msg = parts.length ? '⬆️ ' + parts.join(', ') + '를 불러왔습니다.' : '선택한 항목이 없어 아무것도 불러오지 않았어요.';
+    toast(msg);
+    setStatus(statusTarget(), parts.length ? 'ok' : 'info', (parts.length ? '✅ ' : 'ℹ️ ') + msg.replace(/^⬆️ /, '') + (skipped ? ' 이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : ''));
+    showModal({
+      title: parts.length ? '✅ 불러오기 완료' : 'ℹ️ 불러온 항목 없음',
+      body: [infoList([
+        addItems.length ? '저장 기록 ' + addItems.length + '개를 더했어요.' : '',
+        addChs.length ? '채널 ' + addChs.length + '개를 더했어요.' + (renamed ? ' (이름이 같은 ' + renamed + '개는 ‘(가져옴)’을 붙였어요)' : '') : '',
+        copyChs.length ? '설정이 다른 채널 ' + copyChs.length + '개를 사본으로 보관했어요.' : '',
+        skipped ? '이미 있거나 고르지 않은 항목 ' + skipped + '개는 건너뛰었어요.' : '',
+        '원래 있던 기록과 채널은 그대로예요.'
+      ])],
+      actions: [{ id: 'modalOk', label: '확인', cls: 'btn primary' }]
+    });
+  }
+
+  // ---- 브라우저별 저장 공간 안내 ----
+  function browserName() {
+    if (/NAVER\(inapp/i.test(UA)) return '네이버 앱';
+    if (/KAKAOTALK/i.test(UA)) return '카카오톡 안의 브라우저';
+    if (/SamsungBrowser/i.test(UA)) return '삼성 인터넷';
+    if (IN_APP) return '앱 안의 브라우저';
+    if (/Chrome\//i.test(UA)) return '크롬';
+    return '이 브라우저';
+  }
+  function renderMoveGuide() {
+    var n = readSaved().length;
+    $('#moveHere').textContent = '지금 쓰는 곳: ' + browserName() + ' · 여기에 저장된 기록 ' + n + '개, 채널 ' + chStore.list.length + '개';
+    var url = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '';
+    $('#moveUrl').textContent = url || 'GitHub Pages 주소';
+  }
+
+  // ---- 접고 펼치는 안내 (홈 화면 추가 방법, 브라우저 옮기기) ----
+  $$('.fold-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var body = document.getElementById(btn.getAttribute('aria-controls'));
+      var open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      body.classList.toggle('hidden', !open);
+      if (open && body.scrollIntoView) {
+        try { body.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { body.scrollIntoView(false); }
+      }
+    });
+  });
 
   // ---------- 다른 탭과 동기화 ----------
   // 다른 탭이 작성 내용을 저장했을 때
@@ -1182,6 +2295,11 @@
     if (e.key === KEY_DRAFT || e.key === null) syncDraftFromStorage();
     if (e.key === KEY_UNDO || e.key === null) renderUndo();
     if (e.key === KEY_RECOVER || e.key === null) renderRecovery();
+    if (e.key === KEY_CHANNELS || e.key === null) {
+      // 다른 탭에서 채널을 추가·수정·보관·삭제함 → 이 탭 화면에도 반영 (고치던 설정 화면은 그대로 두고 알림)
+      chStore = readChannelStore(false) || chStore;
+      refreshChannelViews();
+    }
     if (e.key === KEY_PREFS) {
       prefs = normalizePrefs(loadJSON(KEY_PREFS, null));
       applyTheme();
@@ -1264,7 +2382,7 @@
     var d = normalizeDraft(r.draft);
     var now = Date.now();
     var item = { id: 's' + now.toString(36) + Math.random().toString(36).slice(2, 6), createdAt: now, question: d.question, answers: d.answers, best: d.best, memo: d.memo };
-    if (d.channel) { item.channel = d.channel; if (d.task) item.task = d.task; }
+    if (d.channel) { item.channel = d.channel; if (d.task) item.task = d.task; snapChannel(item); }
     refreshSaved();
     var before = saved.slice();
     saved.unshift(item);
@@ -1281,6 +2399,7 @@
   renderUndo();
   renderRecovery();
   showTab(routeFromHash());
+  if (chBroken) toast('⚠️ 채널 설정을 읽을 수 없어 기본 채널로 다시 시작했어요. (원본은 따로 보관했어요)');
 
   // 오프라인 지원 / 홈 화면 설치 (https 또는 localhost 에서만 동작)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
