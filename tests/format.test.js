@@ -231,6 +231,91 @@ const SCRIPT2 = '## 유튜브 제목\n1분 두부 계란 덮밥\n## 대본\n자�
       await p.evaluate(() => { Storage.prototype.setItem = window.__o; });
     }
 
+    // ===== 12-2. 같은 이름 · 다른 세부 설정 / 포멧 변경 후 대본 제작 완료 / 비교·검증 결과 반영 =====
+    {
+      const c5 = await newCtx(b); const g = await open(c5);
+      await addTopicStart(g, 'cooking-shorts', '계란말이');
+      const gid = await curPid(g);
+      await toFinal(g);
+      await openEdit(g);
+      await g.selectOption('#fmPick', 'new'); await g.fill('#fmName', '같은이름'); await g.fill('#fmLength', '약 40초');
+      await g.click('#fmApply'); await sleep(600);
+      await setVal(g, '#pjFinal', SCRIPT1); await sleep(1500);
+      await g.click('#fbDone'); await sleep(400);
+      let gp = await proj(g, gid);
+      rec('새 포멧 대본 저장 후 대본 제작 완료 가능', gp.scriptDoneAt > 0 && !!gp.finalFmtSig);
+      // 이름은 그대로, 길이만 바꿈
+      await openEdit(g);
+      await g.selectOption('#fmPick', 'cur'); await sleep(100);
+      await g.fill('#fmLength', '약 70초');
+      await g.click('#fmApply'); await sleep(600);
+      gp = await proj(g, gid);
+      const ffTxt = await g.textContent('#pjFinalFmt');
+      rec('포멧 이름이 같아도 세부 설정이 바뀌면 이전 대본과 구분해 안내', gp.fmt.name === '같은이름' && gp.fmt.length === '약 70초' && ffTxt.includes('세부 설정') && ffTxt.includes('⚠️'), ffTxt.slice(0, 120));
+      rec('포멧 변경 → 예전 포멧 대본의 ‘대본 제작 완료’ 표시 해제 · 대본은 그대로', !gp.scriptDoneAt && gp.steps.final.finalText === SCRIPT1);
+      const prog = await g.$$eval('#flowProgress li', es => es.map(e => e.textContent).join('|'));
+      rec('새 포멧 대본이 없으면 진행 상황에서 최종 단계·대본 제작 완료가 ⬜', /⬜ ③ 최종 대본/.test(prog) && prog.includes('⬜ 대본 제작 완료'), prog);
+      await g.click('#fbDone'); await sleep(400);
+      gp = await proj(g, gid);
+      rec('새 포멧 대본 없이 ‘대본 제작 완료’를 누르면 막고 안내', !gp.scriptDoneAt && /새 포멧 대본이 아직/.test(await g.textContent('#toast')) && gp.steps.final.finalText === SCRIPT1);
+      rec('바꾸기 전 대본은 이전 버전에 보관', ((await stored(g, KEY_SV)) || { list: [] }).list.some(v => v.pid === gid && v.reason === 'before-format' && v.text === SCRIPT1));
+      await setVal(g, '#pjFinal', SCRIPT2); await sleep(1500);
+      await g.click('#fbDone'); await sleep(400);
+      gp = await proj(g, gid);
+      rec('새 포멧 대본을 저장하면 다시 대본 제작 완료 가능', gp.scriptDoneAt > 0 && gp.steps.final.finalText === SCRIPT2 && !(await g.textContent('#pjFinalFmt')).includes('⚠️'));
+      // 채널 기본 포멧이 바뀌면 그 포멧으로 만든 다른 영상의 대본도 구분
+      await addTopicStart(g, 'cooking-shorts', '어묵볶음');
+      const hid = await curPid(g);
+      await toFinal(g);
+      await setVal(g, '#pjFinal', SCRIPT1); await sleep(1500);
+      await g.click('#fbDone'); await sleep(400);
+      await addTopicStart(g, 'cooking-shorts', '토마토 달걀볶음');
+      await toFinal(g);
+      await openEdit(g);
+      await g.selectOption('#fmPick', 'cur'); await g.fill('#fmLength', '약 45초');
+      await g.click('#fmSaveDefault'); await sleep(700);
+      await g.goto(BASE + '#project/' + hid); await sleep(600);
+      const hp = await proj(g, hid);
+      rec('채널 기본 포멧(이름 같음)이 바뀌면 다른 영상의 예전 대본도 구분 · 대본 그대로', (await g.textContent('#pjFinalFmt')).includes('세부 설정') && hp.steps.final.finalText === SCRIPT1);
+      const hprog = await g.$$eval('#flowProgress li', es => es.map(e => e.textContent).join('|'));
+      rec('그 영상도 대본 제작 완료로 잘못 표시하지 않음', hprog.includes('⬜ 대본 제작 완료'), hprog);
+      await c5.close();
+    }
+    {
+      // 비교·검증 결과가 최종 대본 질문에 정확히 들어가는지 (경제사전: 조사·비교 → 대본 → 사실 검증 → 최종)
+      const c6 = await newCtx(b); const g = await open(c6);
+      await addTopicStart(g, 'salary-lab', '복리 효과');
+      const sid = await curPid(g);
+      await setVal(g, '#flA-claude', '조사: 복리는 이자에 이자가 붙는 것'); await sleep(800);
+      await setVal(g, '#flA-chatgpt', '조사: 72의 법칙'); await sleep(800);
+      // 경제사전 기본값 = 정밀 제작: ③ 자료 조사 결과 종합 단계의 비교·종합란
+      await g.click('#flowStages [data-stage="rsynth"]'); await sleep(600);
+      await setVal(g, '#flCmpAns', '비교결과-가: 72의 법칙은 근사치 [확인 필요]'); await sleep(1200);
+      await g.click('#flowStages [data-stage="script"]'); await sleep(600);
+      await setVal(g, '#flA-claude', '대본: 복리는 눈덩이처럼 불어나요'); await sleep(800);
+      await g.click('#flowStages [data-stage="check"]'); await sleep(600);
+      await setVal(g, '#flCkAns', '검증결과-가: 72의 법칙 설명 정확'); await sleep(1200);
+      await toFinal(g); await sleep(300);
+      let fq = await g.inputValue('#fnPrompt');
+      rec('최종 대본 질문에 AI 비교·종합 결과와 사실 검증 결과가 들어감', fq.includes('비교결과-가') && fq.includes('검증결과-가'), fq.length + '자');
+      rec('최종 대본 질문에 고정 문구 유지 (쇼츠포멧 : 3번)', fq.includes('쇼츠포멧 : 3번'));
+      // 질문을 만든 뒤 검증 결과를 고치면 → 돌아왔을 때 질문도 새 결과로
+      await g.click('#flowStages [data-stage="check"]'); await sleep(600);
+      await setVal(g, '#flCkAns', '검증결과-나: 72의 법칙은 근사치라고 밝혀야 함'); await sleep(1200);
+      await toFinal(g); await sleep(300);
+      fq = await g.inputValue('#fnPrompt');
+      rec('검증 결과를 고친 뒤 최종 단계로 오면 질문이 새 결과로 바뀜 (예전 결과 섞이지 않음)', fq.includes('검증결과-나') && !fq.includes('검증결과-가'), fq.length + '자');
+      // 직접 고친 질문은 지우지 않고 알림
+      await setVal(g, '#fnPrompt', fq + '\n(내가 추가한 요청)');
+      await g.click('#flowStages [data-stage="check"]'); await sleep(600);
+      await setVal(g, '#flCkAns', '검증결과-다'); await sleep(1200);
+      await toFinal(g); await sleep(300);
+      rec('직접 고친 질문은 그대로 두고 자료가 바뀌었다고 알림', (await g.inputValue('#fnPrompt')).includes('(내가 추가한 요청)') && (await g.isVisible('#fnWarn')) && (await g.textContent('#fnWarn')).includes('바뀌었어요'));
+      const sp = await proj(g, sid);
+      rec('비교·검증 결과가 원래 답변을 덮어쓰지 않음', sp.steps.research.answers.claude.startsWith('조사: 복리') && sp.steps.research.answers.chatgpt === '조사: 72의 법칙');
+      await c6.close();
+    }
+
     // ===== 13. 화면 (갤럭시 · 폴드 · 라이트/다크) =====
     {
       const sizes = [['Z Fold 접은 화면', 344, 882], ['Galaxy S24', 360, 780], ['Galaxy S24 Ultra', 412, 915], ['Z Fold 펼친 화면', 884, 1104]];
