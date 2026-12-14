@@ -167,6 +167,20 @@ function seed(now) {
       // 화면 복구
       await p.goto(BASE); await sleep(500);
       rec('다시 열면 같은 채널 · AI별 답변·통합 결과 그대로', (await p.evaluate(() => location.hash)) === '#channel/history-shorts' && (await p.inputValue('#recoAns-gemini')) === GEM && (await p.inputValue('#recoMAns')) === MANS);
+      // 통합한 뒤에 AI 답변이 바뀌면: 이전 통합 결과는 보관하지만 고를 수 없고 다시 통합하라고 안내
+      await p.click('#recoList label:nth-child(2) input'); await sleep(120);
+      const CLA2 = (await p.inputValue('#recoAns-claude')) + '\n4. 예시 새로 더한 후보 | 추가';
+      await setVal(p, '#recoAns-claude', CLA2); await sleep(700);
+      const rcS = (await stored(p, KEY_RECO)).byCh['history-shorts'];
+      rec('통합 뒤 AI 답변이 바뀌어도 이전 통합 결과는 그대로 보관', rcS.mans === MANS && rcS.answers.claude === CLA2 && (await p.inputValue('#recoMAns')) === MANS);
+      rec('통합 뒤 AI 답변이 바뀌면 최종 목록을 고를 수 없음 · 시작 버튼 꺼짐 (고른 것도 풀림)', await p.$$eval('#recoList input', a => a.length === 10 && a.every(e => e.disabled && !e.checked)) && await p.$eval('#recoStart', e => e.disabled));
+      rec('다시 통합하라고 안내 (지금 할 일·최종 목록·통합 칸)', (await p.textContent('#recoNow')).includes('통합 질문을 다시') && (await p.textContent('#recoPickNote')).includes('고를 수 없어요') && (await p.textContent('#recoMSaved')).includes('다시 보내고'));
+      rec('통합 질문은 바뀐 후보로 다시 만들어짐', (await p.inputValue('#recoMQ')).includes('예시 새로 더한 후보 (Claude)'));
+      await p.$eval('#recoStart', e => { e.disabled = false; e.click(); }); await sleep(300);
+      rec('버튼을 억지로 눌러도 바뀌기 전 통합 결과로는 등록하지 않음', (await topics(p, 'history-shorts')).length === 5);
+      await setClip(p, MANS);
+      await p.click('#recoMPaste'); await sleep(400);
+      rec('통합 결과를 다시 붙여넣으면 (같은 내용이어도) 다시 고를 수 있음', await p.$$eval('#recoList input', a => a.length === 10 && a.every(e => !e.disabled)) && !(await p.textContent('#recoPickNote')).includes('고를 수 없어요'));
       // 하나만 고르기
       rec('처음에는 고른 주제 없음 · 시작 버튼 꺼짐', (await p.$$eval('#recoList input:checked', a => a.length)) === 0 && await p.$eval('#recoStart', e => e.disabled));
       await p.click('#recoList label:nth-child(3) input'); await p.click('#recoList label:nth-child(1) input'); await sleep(150);
@@ -204,6 +218,22 @@ function seed(now) {
       rec('복원한 추천이 화면에 그대로 (최종 목록 포함)', (await q2.inputValue('#recoAns-chatgpt')) === GPT && (await rowT(q2)).length >= 9);
       await c2.close();
       rec('페이지 오류 없음 (주제 추천)', p.errs.length === 0, p.errs.join('|'));
+      await ctx.close();
+    }
+
+    // ===== 4-2. 통합 결과에 AI 후보에 없던 주제가 있는지 검사 =====
+    {
+      const ctx = await newCtx(b); const p = await open(ctx, '#channel/salary-lab');
+      await p.click('#recoOpen'); await sleep(300);
+      await setVal(p, '#recoAns-chatgpt', '1. 예시 복리의 마법 | a\n2. 예시 연말정산 꿀팁 | b'); await setVal(p, '#recoAns-claude', '1. 예시 비상금 통장 | c'); await sleep(700);
+      await setVal(p, '#recoMAns', '1. 예시 복리의 마법 | 흥미도 상 | 이유\n2. 예시 지어낸 코인 주제 | 흥미도 상 | 이유\n3. 예시 비상금 통장 | 흥미도 중 | 이유'); await sleep(700);
+      const rows = await p.$$eval('#recoList label', a => a.map(e => ({ t: e.querySelector('.bulk-title').textContent, d: e.querySelector('input').disabled, w: e.textContent })));
+      rec('통합 결과에 후보에 없던 주제가 있으면 찾아서 표시 · 고를 수 없음', rows.length === 3 && rows[1].t.includes('예시 지어낸 코인 주제') && rows[1].d && rows[1].w.includes('후보에 없던 주제') && !rows[0].d && !rows[2].d, JSON.stringify(rows));
+      rec('후보에 있던 주제만 순위를 매김 (1위·2위) · 안내에 개수 표시', rows[0].t.startsWith('1위') && rows[2].t.startsWith('2위') && rows[1].t.startsWith('제외') && (await p.textContent('#recoPickNote')).includes('후보에 없던 주제 1개') && (await p.textContent('#recoPickCount')) === '2개');
+      await p.$eval('#recoList label:nth-child(2) input', e => { e.disabled = false; e.click(); }); await sleep(100);
+      await p.$eval('#recoStart', e => { e.disabled = false; e.click(); }); await sleep(400);
+      rec('후보에 없던 주제는 억지로 골라도 등록하지 않음', !(await topics(p, 'salary-lab')).some(t => t.title.includes('지어낸')));
+      rec('페이지 오류 없음 (후보 검사)', p.errs.length === 0, p.errs.join('|'));
       await ctx.close();
     }
 

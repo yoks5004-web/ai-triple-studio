@@ -3235,17 +3235,31 @@
     if (r.mans.trim()) { src = CHX.parseRecoRanked(r.mans); mode = 'merge'; }
     else if (f.length === 1) { src = CHX.parseRecoRanked(r.answers[f[0]]).slice(0, 10); mode = f[0]; }
     else return { mode: f.length ? 'need' : 'none', rows: [], dropped: 0 };
-    var own = regTopics(c.id), pc = pairChannel(c), pairList = pc ? topicsOf(pc.id) : [], seen = {}, rows = [], dropped = 0;
+    var own = regTopics(c.id), pc = pairChannel(c), pairList = pc ? topicsOf(pc.id) : [], seen = {}, rows = [], dropped = 0, outside = 0;
+    // 통합 결과: AI 후보(앱이 뺀 같은 제목 포함)에 없던 주제는 고를 수 없게 표시 (통합 AI가 새로 지어낸 주제)
+    var cand = null; // (dupCheck는 id가 같은 항목을 건너뛰므로 후보마다 id를 붙임)
+    if (mode === 'merge') { var cc = recoCands(c, r); cand = cc.list.concat(cc.dropped).map(function (x, i) { return { id: 'cand' + i, title: x.title }; }); }
     src.forEach(function (x) {
       var key = normTitle(x.title); if (!key || seen[key]) return;
       seen[key] = true;
       var d = dupCheck(x.title, own);
       if (d.same.length) { dropped++; return; }
-      if (rows.length >= 10) return;
       var pairSame = pairList.find(function (t) { return normTitle(t.title) === key; });
-      rows.push({ rank: rows.length + 1, title: x.title, key: key, reason: x.reason, similar: d.similar[0] || null, pair: pairSame ? (pc.name + '에 같은 주제: ‘' + pairSame.title + '’') : '' });
+      var row = { rank: 0, title: x.title, key: key, reason: x.reason, similar: d.similar[0] || null, pair: pairSame ? (pc.name + '에 같은 주제: ‘' + pairSame.title + '’') : '', outside: false, from: '' };
+      if (cand) {
+        var cd = dupCheck(x.title, cand);
+        if (!cd.same.length) {
+          if (cd.similar.length) row.from = cd.similar[0].title; // 후보 제목을 조금 고쳐 쓴 경우 (참고 표시)
+          else { row.outside = true; outside++; rows.push(row); return; }
+        }
+      }
+      if (rows.filter(function (k) { return !k.outside; }).length >= 10) return;
+      row.rank = rows.filter(function (k) { return !k.outside; }).length + 1;
+      rows.push(row);
     });
-    return { mode: mode, rows: rows, dropped: dropped };
+    // 통합한 뒤에 AI 답변이 바뀌었으면(고치거나 지움) 이 통합 결과로는 고를 수 없음 (결과는 그대로 보관)
+    var stale = mode === 'merge' && RECO_AIS.some(function (k) { return (r.aat[k] || 0) > r.mat; });
+    return { mode: mode, rows: rows, dropped: dropped, outside: outside, stale: stale };
   }
   var recoTimer = {};
   function renderReco(c) {
@@ -3289,35 +3303,43 @@
         (cand.dropped.length ? ' · 이미 있는 주제와 제목이 같은 ' + cand.dropped.length + '개는 앱이 뺐어요' : '') + ' · 뜻이 같은 주제는 AI가 비교해요';
       var ma = $('#recoMAns');
       if (document.activeElement !== ma && !recoTimer.m && ma.value !== r.mans) ma.value = r.mans;
-      var stale = r.mans.trim() && f.some(function (k) { return (r.aat[k] || 0) > r.mat; });
-      $('#recoMSaved').textContent = r.mans.trim() ? '✅ 자동 저장됨 · ' + (r.mai ? RECO_NAME[r.mai] + ' · ' : '') + formatDate(r.mat || r.at) + (stale ? ' · ⚠️ 통합 뒤에 AI 답변이 바뀌었어요. 통합 질문을 다시 보내 보세요.' : '') : '';
+      var stale = r.mans.trim() && RECO_AIS.some(function (k) { return (r.aat[k] || 0) > r.mat; });
+      $('#recoMSaved').textContent = r.mans.trim() ? '✅ 자동 저장됨 · ' + (r.mai ? RECO_NAME[r.mai] + ' · ' : '') + formatDate(r.mat || r.at) + (stale ? ' · ⚠️ 통합 뒤에 AI 답변이 바뀌었어요. 통합 질문을 다시 보내고 새 결과를 붙여넣어 주세요.' : '') : '';
     }
     // 최종 추천 (목록 하나 · 하나만 고름)
     var fin = recoFinal(c, r), rows = fin.rows;
     $('#recoPick').classList.toggle('hidden', fin.mode === 'none' || fin.mode === 'need');
     var box = $('#recoList'); box.innerHTML = '';
-    var pick = rows.some(function (x) { return x.key === r.pick; }) ? r.pick : '';
+    var blocked = !!fin.stale;
+    var pick = !blocked && rows.some(function (x) { return x.key === r.pick && !x.outside; }) ? r.pick : '';
     rows.forEach(function (row, i) {
-      var lab = el('label', 'check-row bulk-row k-' + (row.similar || row.pair ? 'similar' : 'new'));
+      var lab = el('label', 'check-row bulk-row k-' + (row.outside ? 'same' : (row.similar || row.pair ? 'similar' : 'new')));
       var rb = el('input'); rb.type = 'radio'; rb.name = 'recoPick'; rb.id = 'reco-' + i; rb.value = row.key; rb.checked = row.key === pick;
+      rb.disabled = blocked || row.outside;
       rb.addEventListener('change', function () { if (rb.checked) { setReco(c.id, { pick: row.key }); $('#recoStart').disabled = false; } });
       var tx = el('span', 'bulk-text'), tt = el('span', 'bulk-title');
-      tt.appendChild(el('span', 'reco-rank', row.rank + '위')); tt.appendChild(document.createTextNode(row.title));
+      tt.appendChild(el('span', 'reco-rank', row.outside ? '제외' : row.rank + '위')); tt.appendChild(document.createTextNode(row.title));
       tx.appendChild(tt);
+      if (row.outside) tx.appendChild(el('span', 'bulk-why', '⚠️ AI 추천 후보에 없던 주제예요. 통합 AI가 새로 만든 주제라 고를 수 없어요.'));
+      if (row.from) tx.appendChild(el('span', 'bulk-why', 'ℹ️ 후보 ‘' + row.from + '’의 제목을 고쳐 쓴 것 같아요.'));
       if (row.reason) tx.appendChild(el('span', 'bulk-why', row.reason));
       if (row.similar) tx.appendChild(el('span', 'bulk-why', 'ℹ️ 비슷한 주제(참고): ‘' + row.similar.title + '’'));
       if (row.pair) tx.appendChild(el('span', 'bulk-why', 'ℹ️ ' + row.pair));
       lab.appendChild(rb); lab.appendChild(tx); box.appendChild(lab);
     });
     var srcName = fin.mode === 'merge' ? '통합 결과' : (RECO_NAME[fin.mode] ? RECO_NAME[fin.mode] + ' 답변' : '');
-    $('#recoPickCount').textContent = rows.length ? rows.length + '개' : '';
-    $('#recoPickNote').textContent = srcName ? srcName + '에서 뽑은 목록이에요.' + (fin.dropped ? ' 이미 있는 주제 ' + fin.dropped + '개는 뺐어요.' : '') + (rows.length && rows.length < 10 ? ' 쓸 만한 주제가 ' + rows.length + '개뿐이라 그만큼만 보여 줘요.' : '') + ' 고른 주제 하나만 등록돼요.' : '';
+    var valid = rows.filter(function (x) { return !x.outside; }).length;
+    $('#recoPickCount').textContent = valid ? valid + '개' : '';
+    $('#recoPickNote').textContent = (blocked ? '⚠️ 통합한 뒤에 AI 답변이 바뀌었어요. 이전 통합 결과는 그대로 보관하지만 고를 수 없어요. ‘🔀 통합 비교’에서 통합 질문을 다시 보내고 새 결과를 붙여넣어 주세요. ' : '') +
+      (srcName ? srcName + '에서 뽑은 목록이에요.' + (fin.dropped ? ' 이미 있는 주제 ' + fin.dropped + '개는 뺐어요.' : '') + (fin.outside ? ' AI 추천 후보에 없던 주제 ' + fin.outside + '개는 고를 수 없어요.' : '') + (valid && valid < 10 ? ' 쓸 만한 주제가 ' + valid + '개뿐이라 그만큼만 보여 줘요.' : '') + ' 고른 주제 하나만 등록돼요.' : '');
+    $('#recoPick').classList.toggle('reco-blocked', blocked);
     if (srcName && !rows.length) box.appendChild(el('p', 'hint small', fin.dropped ? '추천 주제가 모두 이미 있는 주제예요. 질문을 다시 보내 새 추천을 받아 보세요.' : '답변에서 주제를 찾지 못했어요. ‘1. 주제’처럼 번호가 붙은 줄이 있는지 확인하세요.'));
     $('#recoStart').disabled = !pick;
     var now = $('#recoNow');
     if (!f.length && !r.mans.trim()) now.textContent = '지금 할 일: ChatGPT·Claude·Gemini 중 한 곳 이상에서 ‘질문 복사하고 열기’ → 받은 답변을 그 AI 칸에 붙여넣으세요.';
     else if (fin.mode === 'need') now.textContent = '지금 할 일: 아래 ‘🔀 통합 비교’에서 통합 질문을 복사해 AI 한 곳에 보내고, 결과를 붙여넣으세요.';
-    else if (rows.length) now.textContent = pick ? '지금 할 일: ‘▶ 고른 주제로 제작 시작’을 누르세요.' : '지금 할 일: 맨 아래 최종 추천에서 제작할 주제 하나를 고르세요.';
+    else if (blocked) now.textContent = '지금 할 일: AI 답변이 바뀌었어요. 아래 ‘🔀 통합 비교’에서 통합 질문을 다시 보내고 새 결과를 붙여넣으세요.';
+    else if (valid) now.textContent = pick ? '지금 할 일: ‘▶ 고른 주제로 제작 시작’을 누르세요.' : '지금 할 일: 맨 아래 최종 추천에서 제작할 주제 하나를 고르세요.';
     else now.textContent = '';
   }
   function saveRecoAns(k) {
@@ -3330,12 +3352,13 @@
     if (!setReco(c.id, { answers: a, aat: aa, at: now, open: true })) { toast('⚠️ 저장 공간이 부족해 추천 답변을 저장하지 못했어요. 화면의 내용은 그대로예요.'); return; }
     renderReco(c);
   }
-  function saveRecoMerge() {
+  // force: ‘붙여넣기’ 버튼으로 다시 받은 결과 (내용이 같아도 새로 받은 통합 결과로 봄)
+  function saveRecoMerge(force) {
     clearTimeout(recoTimer.m); recoTimer.m = 0;
     var c = findCh(currentChannel); if (!c) return;
     var v = $('#recoMAns').value;
-    if (v === recoOf(c.id).mans) { renderReco(c); return; }
-    if (!setReco(c.id, { mans: v, mat: Date.now(), open: true })) { toast('⚠️ 저장 공간이 부족해 통합 결과를 저장하지 못했어요. 화면의 내용은 그대로예요.'); return; }
+    if (v === recoOf(c.id).mans && !(force === true && v.trim())) { renderReco(c); return; }
+    if (!setReco(c.id, { mans: v, mat: Date.now(), pick: '', open: true })) /* 새 통합 결과는 다시 고름 */ { toast('⚠️ 저장 공간이 부족해 통합 결과를 저장하지 못했어요. 화면의 내용은 그대로예요.'); return; }
     renderReco(c);
   }
   $('#recoOpen').addEventListener('click', openReco);
@@ -3401,14 +3424,15 @@
   $('#recoMPaste').addEventListener('click', function () {
     var ta = $('#recoMAns');
     if (ta.value.trim() && !confirm('이미 붙여넣은 통합 결과가 있어요.\n새 결과로 바꿀까요?')) return;
-    pasteInto(ta, saveRecoMerge);
+    pasteInto(ta, function () { saveRecoMerge(true); });
   });
   // 고른 주제 하나만 등록하고 바로 제작 시작. 등록 직전에 지금 저장된 목록과 다시 비교 (다른 탭에서 더한 주제 · 프로젝트에만 있는 주제 포함)
   $('#recoStart').addEventListener('click', function () {
     var c = findCh(currentChannel); if (!c) return;
     RECO_AIS.forEach(saveRecoAns); saveRecoMerge();
     var r = recoOf(c.id), fin = recoFinal(c, r);
-    var row = fin.rows.find(function (x) { return x.key === r.pick; });
+    if (fin.stale) { toast('⚠️ 통합한 뒤에 AI 답변이 바뀌었어요. 통합 결과를 다시 받아 주세요.'); renderReco(c); return; }
+    var row = fin.rows.find(function (x) { return x.key === r.pick && !x.outside; });
     if (!row) { toast('제작할 주제를 하나 골라 주세요.'); return; }
     var added = null, exist = null, projOnly = null;
     var ok = mutateTopics(function (st) {
