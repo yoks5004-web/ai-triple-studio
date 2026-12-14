@@ -4375,7 +4375,7 @@
     $('#syAi').value = b.dataset.syOpen; openAI(b.dataset.syOpen, t);
   }); });
   $('#syCopy').addEventListener('click', function () { var t = $('#syPrompt').value; if (t.trim()) copyText(t).then(function (ok) { toast(ok ? '✅ 종합 요청 질문을 복사했어요.' : '복사에 실패했어요.'); }); });
-  $('#syPaste').addEventListener('click', function () { pasteInto($('#syAnswer'), function () { $('#sySave').click(); }); });
+  $('#syPaste').addEventListener('click', function () { pasteInto($('#syAnswer')); });
   $('#syNew').addEventListener('click', function () { resetSynth(); toast('새 종합 결과를 작성해요.'); });
   $('#sySave').addEventListener('click', function () {
     var answer = $('#syAnswer').value;
@@ -4479,7 +4479,7 @@
     $('#ckAi').value = b.dataset.ckOpen; openAI(b.dataset.ckOpen, t);
   }); });
   $('#ckCopy').addEventListener('click', function () { var t = $('#ckPrompt').value; if (t.trim()) copyText(t).then(function (ok) { toast(ok ? '✅ 검증 요청 질문을 복사했어요.' : '복사에 실패했어요.'); }); });
-  $('#ckPaste').addEventListener('click', function () { pasteInto($('#ckAnswer'), function () { $('#ckSave').click(); }); });
+  $('#ckPaste').addEventListener('click', function () { pasteInto($('#ckAnswer')); });
   $('#ckNew').addEventListener('click', function () { resetCheck(); toast('새 검증 결과를 작성해요.'); });
   $('#ckToSources').addEventListener('click', function () { showRv('sources'); });
   $('#ckSave').addEventListener('click', function () {
