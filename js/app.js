@@ -7,9 +7,9 @@
 
   // ---------- 설정 ----------
   var AIS = {
-    claude:  { name: 'Claude',  url: 'https://claude.ai/',           prefill: 'https://claude.ai/new?q=' },
-    chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/',         prefill: 'https://chatgpt.com/?q=' },
-    gemini:  { name: 'Gemini',  url: 'https://gemini.google.com/', prefill: null }
+    claude:  { name: 'Claude',  url: 'https://claude.ai/',           prefill: 'https://claude.ai/new?q=', pkg: 'com.anthropic.claude' },
+    chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/',         prefill: 'https://chatgpt.com/?q=', pkg: 'com.openai.chatgpt' },
+    gemini:  { name: 'Gemini',  url: 'https://gemini.google.com/', prefill: null, pkg: 'com.google.android.apps.bard' }
   };
   var AI_KEYS = ['claude', 'chatgpt', 'gemini'];
   var PREFILL_MAX = 1500; // 주소창에 넣기엔 너무 긴 질문은 복사만
@@ -231,10 +231,11 @@
   }
 
   function normalizePrefs(p) {
-    var n = { theme: 'auto', prefill: false, enabled: { claude: true, chatgpt: true, gemini: true }, view: 'stack', single: 'claude', readCps: 0 };
+    var n = { theme: 'auto', prefill: false, openMode: 'web', enabled: { claude: true, chatgpt: true, gemini: true }, view: 'stack', single: 'claude', readCps: 0 };
     if (!p || typeof p !== 'object') return n;
     if (['auto', 'light', 'dark'].indexOf(p.theme) >= 0) n.theme = p.theme;
     n.prefill = p.prefill === true;
+    if (p.openMode === 'app') n.openMode = 'app';
     if (p.enabled && typeof p.enabled === 'object') {
       AI_KEYS.forEach(function (k) { n.enabled[k] = p.enabled[k] !== false; });
       if (!AI_KEYS.some(function (k) { return n.enabled[k]; })) n.enabled = { claude: true, chatgpt: true, gemini: true };
@@ -408,26 +409,15 @@
       !!(navigator.clipboard && typeof navigator.clipboard.readText === 'function');
   }
 
-  // 입력칸에 커서를 두기 (내용 끝). 내용은 절대 바꾸지 않는다.
-  function focusEnd(textarea) {
-    try { textarea.focus({ preventScroll: true }); } catch (e) { textarea.focus(); }
-    var n = textarea.value.length;
-    try { textarea.setSelectionRange(n, n); } catch (e) { /* 무시 */ }
-    if (textarea.scrollIntoView) {
-      try { textarea.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { textarea.scrollIntoView(); }
+  // 2.1.2: 입력칸을 화면에 보이게만 하고 잠깐 강조 (커서를 두지 않아 키보드가 올라오지 않음).
+  //  키보드는 사용자가 입력칸을 직접 눌러 고칠 때만 뜸. 내용은 절대 바꾸지 않는다.
+  function showField(x) {
+    if (!x) return;
+    if (x.scrollIntoView) {
+      try { x.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { x.scrollIntoView(); }
     }
-  }
-
-  // 일부 WebView는 앱이 허용하면 execCommand('paste')가 동작한다 (클릭 안에서 동기 실행)
-  function tryExecPaste(textarea) {
-    var ok = false;
-    try {
-      textarea.focus();
-      textarea.select();
-      ok = document.execCommand('paste') === true;
-    } catch (e) { ok = false; }
-    if (ok) textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    return ok;
+    x.classList.add('field-hint');
+    setTimeout(function () { x.classList.remove('field-hint'); }, 1600);
   }
 
   var GUIDE_MSG = {
@@ -473,15 +463,9 @@
   function pasteInto(textarea, onDone) {
     hideGuide(textarea);
 
-    // 자동 읽기가 불가능한 환경: 클릭 안에서 바로 커서 이동 → 키보드가 올라오고 길게 눌러 붙여넣기 가능
+    // 자동 읽기가 불가능한 환경: 입력칸을 보여 주고 ‘길게 눌러 붙여넣기’ 안내 (키보드는 사용자가 누를 때만)
     if (!canAutoRead()) {
-      if (tryExecPaste(textarea)) {
-        focusEnd(textarea);
-        toast('붙여넣었습니다.');
-        if (onDone) onDone();
-        return;
-      }
-      focusEnd(textarea);
+      showField(textarea);
       showGuide(textarea, IN_APP ? 'inapp' : 'unsupported');
       return;
     }
@@ -490,19 +474,19 @@
     try { p = navigator.clipboard.readText(); } catch (e) { p = Promise.reject(e); }
     withTimeout(p, CLIP_TIMEOUT).then(function (text) {
       if (typeof text !== 'string' || !text) {
-        focusEnd(textarea);
+        showField(textarea);
         showGuide(textarea, 'empty');
         return;
       }
       textarea.value = text;
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
-      focusEnd(textarea);
-      toast('붙여넣었습니다.');
-      if (onDone) onDone();
+      showField(textarea);
+      if (onDone) onDone(); // 붙여넣은 답변은 바로 저장
+      toast(onDone ? '붙여넣고 저장했어요.' : '붙여넣었습니다.');
     }).catch(function (err) {
       var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
       clipReadBlocked = true;
-      focusEnd(textarea);
+      showField(textarea);
       showGuide(textarea, denied ? 'denied' : 'unsupported');
     });
   }
@@ -626,8 +610,7 @@
       var tpl = chip.dataset.tpl;
       qEl.value = qEl.value ? tpl + qEl.value : tpl;
       qEl.dispatchEvent(new Event('input'));
-      qEl.focus();
-      qEl.setSelectionRange(qEl.value.length, qEl.value.length);
+      showField(qEl);
     });
   });
 
@@ -637,7 +620,7 @@
       else if (qEl.value.trim()) toast('복사에 실패했습니다. 직접 선택해 복사하세요.');
     });
   });
-  $('#pasteQ').addEventListener('click', function () { pasteInto(qEl); });
+  $('#pasteQ').addEventListener('click', function () { pasteInto(qEl, function () { clearTimeout(draftTimer); writeDraft(); }); });
   $('#clearQ').addEventListener('click', function () {
     if (!qEl.value || confirm('질문을 지울까요?')) {
       qEl.value = '';
@@ -676,6 +659,15 @@
   var prefillEl = $('#optPrefill');
   prefillEl.checked = !!prefs.prefill;
   prefillEl.addEventListener('change', function () { prefs.prefill = prefillEl.checked; savePrefs(); });
+  var IS_ANDROID = /Android/i.test(navigator.userAgent || '');
+  var openModeEl = $('#optOpenMode');
+  openModeEl.value = prefs.openMode;
+  openModeEl.addEventListener('change', function () { prefs.openMode = openModeEl.value === 'app' ? 'app' : 'web'; savePrefs(); toast(prefs.openMode === 'app' ? '📱 AI를 설치된 앱으로 열어요. (앱이 없으면 웹으로 열려요)' : '🌐 AI를 웹 새 창으로 열어요.'); });
+  // 안드로이드 앱 열기 주소: 앱이 없으면 웹 주소로 열림
+  function appIntentUrl(ai, webUrl) {
+    var u = webUrl.replace(/^https:\/\//, '');
+    return 'intent://' + u + '#Intent;scheme=https;package=' + ai.pkg + ';S.browser_fallback_url=' + encodeURIComponent(webUrl) + ';end';
+  }
 
   function openAI(key, text, what) {
     var ai = AIS[key];
@@ -709,8 +701,10 @@
     if (q && !copied) setTimeout(function () { showManualCopy(q, what || '질문'); }, 0);
     if (typeof saveUi === 'function') saveUi();
 
-    // ③ 클릭 이벤트 안에서 바로 창을 연다 (팝업 차단 방지)
-    //    ('noopener' 옵션을 주면 반환값이 항상 null 이라 직접 opener 를 끊는다)
+    // ③ 클릭 이벤트 안에서 바로 연다 (팝업 차단 방지). 세 AI 모두 같은 방식.
+    //    앱으로 열기(안드로이드에서 고른 경우): 설치된 AI 앱을 열고, 앱이 없으면 웹 주소로 열림. 이 화면은 그대로 남음.
+    if (prefs.openMode === 'app' && IS_ANDROID && ai.pkg) { location.href = appIntentUrl(ai, url); return; }
+    //    웹 새 창(기본) ('noopener' 옵션을 주면 반환값이 항상 null 이라 직접 opener 를 끊는다)
     var win = window.open(url, '_blank');
     if (win) { try { win.opener = null; } catch (e) { /* 무시 */ } }
     else location.href = url; // 새 창이 막혔다면 현재 창에서 이동 (내용은 이미 저장됨)
@@ -748,7 +742,7 @@
     note.addEventListener('input', function () { state.notes[k] = note.value; saveDraft(); });
     pick.checked = state.unpick.indexOf(k) < 0;
     pick.addEventListener('change', function () { setPick(k, pick.checked); });
-    $('.act-paste', node).addEventListener('click', function () { pasteInto(ta); });
+    $('.act-paste', node).addEventListener('click', function () { pasteInto(ta, function () { clearTimeout(draftTimer); writeDraft(); }); });
     $('.act-copy', node).addEventListener('click', function () {
       copyText(ta.value.trim()).then(function (ok) { if (ok) toast('✅ ' + AIS[k].name + ' 답변을 복사했습니다.'); });
     });
@@ -1149,6 +1143,9 @@
   }
 
   function renderHome() {
+    // 기록이 하나도 없으면(새 브라우저·새로 설치한 앱) 다른 브라우저 기록 옮기는 방법 안내
+    var tpN = Object.keys(tpStore.byCh || {}).reduce(function (n, k) { return n + tpStore.byCh[k].length; }, 0);
+    $('#moveHint').classList.toggle('hidden', !!(tpN || saved.length || (typeof PJ !== 'undefined' && PJ && PJ.data.list.length)));
     renderChannelGrid();
     renderHomeProjects();
     renderResume($('#resumeList'), $('#resumeCard'), null);
@@ -1916,7 +1913,7 @@
     if (!d || !(chForm.data.name || '').trim()) {
       var sec = $('#sec-basic .fold-btn');
       if (sec && sec.getAttribute('aria-expanded') !== 'true') sec.click();
-      var n = $('#f-name'); if (n) n.focus();
+      showField($('#f-name'));
       toast('채널 이름을 입력해 주세요.');
       setStatus('#chEditNotice', 'error', '채널 이름은 꼭 필요해요. 다른 항목은 비워 둬도 돼요.');
       return;
@@ -2052,7 +2049,7 @@
     tpStore = readTopicStore(false) || tpStore;
     var data = { app: 'ai-triple-studio', version: 2, kind: 'full', exportedAt: new Date().toISOString(), items: saved,
       channels: { list: chStore.list, removed: chStore.removed },
-      topics: { byCh: tpStore.byCh, cur: tpStore.cur } };
+      topics: { byCh: tpStore.byCh, cur: tpStore.cur, deleted: tpStore.deleted || {} } };
     writeDraft();
     PJ.reload(); PR.reload();
     data.projects = { list: PJ.data.list };
@@ -2212,12 +2209,12 @@
     Object.keys(byCh).forEach(function (ch) {
       var r = byCh[ch];
       if (!SAFE_ID.test(ch) || !r || typeof r !== 'object') return;
-      var n = { q: str(r.q).slice(0, 60000), qAuto: str(r.qAuto).slice(0, 60000), qSig: str(r.qSig).slice(0, 80), ans: str(r.ans).slice(0, 60000), at: toTime(r.at), open: !!r.open };
-      if (n.q.trim() || n.ans.trim()) out[ch] = n;
+      var n = normRecoRec(r);
+      if (recoHas(n)) out[ch] = n;
     });
     return out;
   }
-  function recoSame(a, b) { return a.q === b.q && a.ans === b.ans; }
+  function recoSame(a, b) { a = normRecoRec(a); b = normRecoRec(b); return JSON.stringify([a.q, a.answers, a.mq, a.mans]) === JSON.stringify([b.q, b.answers, b.mq, b.mans]); }
 
   function topicSig(t) { return JSON.stringify([t.title, t.memo || '', t.status]); }
   function itemSig(s) { return JSON.stringify([s.question || '', s.answers.claude || '', s.answers.chatgpt || '', s.answers.gemini || '', s.memo || '', s.best || null]); }
@@ -2227,7 +2224,7 @@
     var cur = readSaved();
     var byId = {};
     cur.forEach(function (s) { byId[s.id] = s; });
-    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0, newTopics: [], sameTopics: 0, diffTopics: 0, dupTopics: [], newProjects: [], sameProjects: 0, diffProjects: 0, newPrompts: [], samePrompts: 0, diffPrompts: 0, newReview: [], sameReview: 0, diffReview: 0, newScripts: [], sameScripts: 0, newReco: [], sameReco: 0, keepReco: 0 };
+    var plan = { newItems: [], sameItems: 0, diffItems: [], newChs: [], sameChs: 0, diffChs: [], nameClash: 0, newTopics: [], sameTopics: 0, diffTopics: 0, dupTopics: [], newProjects: [], sameProjects: 0, diffProjects: 0, newPrompts: [], samePrompts: 0, diffPrompts: 0, newReview: [], sameReview: 0, diffReview: 0, newScripts: [], sameScripts: 0, delTopics: [], newReco: [], sameReco: 0, keepReco: 0 };
     parsed.items.forEach(function (s) {
       var c = byId[s.id];
       if (!c) plan.newItems.push(s);
@@ -2253,6 +2250,7 @@
         var ex = cur.find(function (k) { return k.id === t.id; });
         if (ex) { if (topicSig(ex) === topicSig(t)) plan.sameTopics++; else plan.diffTopics++; return; }
         var n = normTitle(t.title);
+        if (!titles[n] && deletedMatch(tps, ch, t)) { plan.delTopics.push({ ch: ch, t: t }); return; } // 이 브라우저에서 지운 주제는 자동으로 되살리지 않음
         if (titles[n]) plan.dupTopics.push({ ch: ch, t: t });
         else { plan.newTopics.push({ ch: ch, t: t }); titles[n] = true; }
       });
@@ -2279,9 +2277,9 @@
     // 주제 추천 기록: 지금 그 채널에 추천 기록이 없을 때만 더함 (있으면 지금 것을 그대로 둠)
     var rcNow = readReco().byCh;
     Object.keys(parsed.reco || {}).forEach(function (ch) {
-      var cur = rcNow[ch], has = cur && (str(cur.q).trim() || str(cur.ans).trim());
+      var cur = rcNow[ch], has = cur && recoHas(normRecoRec(cur));
       if (!has) plan.newReco.push({ ch: ch, r: parsed.reco[ch] });
-      else if (recoSame({ q: str(cur.q), ans: str(cur.ans) }, parsed.reco[ch])) plan.sameReco++;
+      else if (recoSame(cur, parsed.reco[ch])) plan.sameReco++;
       else plan.keepReco++;
     });
     return plan;
@@ -2332,7 +2330,7 @@
       if (plan.diffChs.length) cs.appendChild(check('impChCopies', '설정이 다른 채널도 사본으로 추가 (보관된 채널에 넣어요, 지금 채널은 그대로)', false));
       body.push(cs);
     }
-    var hasTopics = plan.newTopics.length || plan.dupTopics.length;
+    var hasTopics = plan.newTopics.length || plan.dupTopics.length || plan.delTopics.length;
     var tpTotal = Object.keys(parsed.topics || {}).reduce(function (n, k) { return n + parsed.topics[k].length; }, 0);
     if (tpTotal) {
       var ts = el('div', 'modal-sec');
@@ -2341,10 +2339,12 @@
         '새 주제: ' + plan.newTopics.length + '개 (제작 상태 포함)',
         plan.sameTopics ? '이미 있는 주제: ' + plan.sameTopics + '개 (건너뜀)' : '',
         plan.diffTopics ? '같은 주제인데 내용·상태가 다른 것: ' + plan.diffTopics + '개 (지금 내용 유지, 건너뜀)' : '',
-        plan.dupTopics.length ? '같은 채널에 제목이 같은 주제가 이미 있는 것: ' + plan.dupTopics.length + '개 (기본: 건너뜀)' : ''
+        plan.dupTopics.length ? '같은 채널에 제목이 같은 주제가 이미 있는 것: ' + plan.dupTopics.length + '개 (기본: 건너뜀)' : '',
+        plan.delTopics.length ? '이 브라우저에서 직접 지운 주제: ' + plan.delTopics.length + '개 (기본: 다시 넣지 않음)' : ''
       ]));
       if (plan.newTopics.length) ts.appendChild(check('impTopics', '새 주제 불러오기', true));
       if (plan.dupTopics.length) ts.appendChild(check('impTopicDups', '제목이 같은 주제도 추가', false));
+      if (plan.delTopics.length) ts.appendChild(check('impTopicDel', '직접 지운 주제도 다시 넣기', false));
       ts.appendChild(el('p', 'hint small', '불러오지 않기로 고른 채널의 주제는 함께 건너뛰어요.'));
       body.push(ts);
     }
@@ -2417,6 +2417,7 @@
             chCopies: opts.impChCopies ? opts.impChCopies.checked : false,
             topics: opts.impTopics ? opts.impTopics.checked : false,
             topicDups: opts.impTopicDups ? opts.impTopicDups.checked : false,
+            topicDel: opts.impTopicDel ? opts.impTopicDel.checked : false,
             projects: opts.impProjects ? opts.impProjects.checked : false,
             prompts: opts.impPrompts ? opts.impPrompts.checked : false,
             review: opts.impReview ? opts.impReview.checked : false,
@@ -2454,6 +2455,7 @@
     var addTps = [];
     if (choice.topics) addTps = plan.newTopics.slice();
     if (choice.topicDups) addTps = addTps.concat(plan.dupTopics);
+    if (choice.topicDel) addTps = addTps.concat(plan.delTopics);
     addTps = addTps.filter(function (x) { return !skipCh[x.ch]; });
 
     var addPj = choice.projects ? plan.newProjects : [], addPr = choice.prompts ? plan.newPrompts : [], addRv = choice.review ? plan.newReview : [], addSv = choice.scripts ? plan.newScripts : [];
@@ -2519,7 +2521,7 @@
       if (pjOk && addRv.length) pjOk = RV.mutate(function (st) { addRv.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (pjOk && addRc.length) {
         var rd = readReco(), rcAdded = 0;
-        addRc.forEach(function (x) { var cur = rd.byCh[x.ch]; if (cur && (str(cur.q).trim() || str(cur.ans).trim())) return; rd.byCh[x.ch] = JSON.parse(JSON.stringify(x.r)); rd.byCh[x.ch].open = false; rcAdded++; });
+        addRc.forEach(function (x) { var cur = rd.byCh[x.ch]; if (cur && recoHas(normRecoRec(cur))) return; rd.byCh[x.ch] = JSON.parse(JSON.stringify(x.r)); rd.byCh[x.ch].open = false; rcAdded++; });
         rd.v = 1;
         if (rcAdded) pjOk = saveJSON(KEY_RECO, rd);
       }
@@ -2590,6 +2592,11 @@
   }
 
   // ---- 접고 펼치는 안내 (홈 화면 추가 방법, 브라우저 옮기기) ----
+  $('#moveHintOpen').addEventListener('click', function () {
+    showTab('saved');
+    var mb = $('#moveBody'); if (mb && mb.classList.contains('hidden')) $('#moveToggle').click();
+    setTimeout(function () { var t = $('#moveToggle'); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start' }); }, 50);
+  });
   $$('.fold-toggle').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var body = document.getElementById(btn.getAttribute('aria-controls'));
@@ -2640,7 +2647,23 @@
         if (st.byCh[ch] && st.byCh[ch].some(function (t) { return t.id === id; })) st.cur[ch] = id;
       });
     }
+    // 사용자가 지운 주제 기록 (백업·복구 때 자동으로 다시 넣지 않기 위해서만 씀)
+    if (d.deleted && typeof d.deleted === 'object') {
+      Object.keys(d.deleted).forEach(function (ch) {
+        if (!SAFE_ID.test(ch) || !Array.isArray(d.deleted[ch])) return;
+        var l = d.deleted[ch].filter(function (x) { return x && typeof x === 'object' && typeof x.title === 'string'; }).map(function (x) {
+          return { id: typeof x.id === 'string' ? x.id.slice(0, 60) : '', title: x.title.slice(0, TOPIC_MAX), at: toTime(x.at) };
+        }).slice(-DELETED_MAX);
+        if (l.length) { if (!st.deleted) st.deleted = {}; st.deleted[ch] = l; }
+      });
+    }
     return st;
+  }
+  var DELETED_MAX = 3000;
+  // 지운 주제인지 (번호 또는 같은 제목)
+  function deletedMatch(st, ch, t) {
+    var l = (st.deleted && st.deleted[ch]) || [], k = normTitle(t.title);
+    return l.some(function (x) { return (x.id && x.id === t.id) || normTitle(x.title) === k; });
   }
   var tpBroken = false;
   function readTopicStore(init) {
@@ -2772,10 +2795,11 @@
     bar.setAttribute('aria-valuetext', '완료 ' + s.done + '편 / 전체 ' + s.total + '편 (' + s.rate + '%)');
     var nx = nextTopic(ch);
     var cur = curTopic(ch);
-    $('#pgNext').textContent = nx ? nx.title : (!s.total ? '아직 주제가 없어요. 주제를 추천받아 보세요.' : (s.doing ? '제작 예정 주제가 없어요. 제작 중인 작업은 위 ‘이어하기’에서 계속하세요.' : '남은 주제가 없어요. 새 주제를 추천받아 보세요.'));
+    // 다음 주제 제작 버튼은 ‘제작 예정’ 주제가 있을 때만 (주제 추천은 채널 맨 위 버튼 하나만)
+    $('#pgNext').textContent = nx ? nx.title : (!s.total ? '아직 주제가 없어요. 맨 위 ‘💡 새로운 주제 10개 추천’을 눌러 보세요.' : (s.doing ? '제작 예정 주제가 없어요. 제작 중인 작업은 위 ‘이어하기’에서 계속하세요.' : '남은 주제가 없어요. 맨 위 ‘💡 새로운 주제 10개 추천’을 눌러 보세요.'));
     $('#pgNext').classList.toggle('muted', !nx);
-    $('#nextTopic').disabled = false;
-    $('#nextTopic').textContent = nx ? '⏭️ 다음 주제 제작' : '💡 새 주제 추천받기';
+    $('#nextTopic').classList.toggle('hidden', !nx);
+    $('#nextTopic').disabled = !nx;
     renderResume($('#chResumeList'), $('#chResume'), ch);
 
     // 지금 만드는 주제
@@ -3009,7 +3033,7 @@
     var ch = currentChannel;
     var input = $('#topicInput');
     var title = input.value.replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
-    if (!title) { toast('주제를 입력하세요.'); input.focus(); return; }
+    if (!title) { toast('주제를 입력하세요.'); showField(input); return; }
     function doAdd() {
       if (addTopics(ch, [title], 'todo')) { input.value = ''; toast('➕ 주제를 추가했어요. (제작 예정)'); }
       else toast('저장하지 못했어요. 지금 목록은 그대로예요.');
@@ -3074,7 +3098,6 @@
         { id: 'bulkCancel', label: '취소', cls: 'btn ghost' }
       ]
     });
-    setTimeout(function () { try { ta.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } }, 50);
   }
   $('#topicBulkBtn').addEventListener('click', function () { openBulk(false); });
   $('#topicDoneBtn').addEventListener('click', function () { openBulk(true); });
@@ -3128,12 +3151,30 @@
   // =========================================================
   var KEY_RECO = 'ats.reco.v1';
   var SENIOR_PAIR = { 'senior-tips': 'senior-policy', 'senior-policy': 'senior-tips' };
-  var recoPicked = {}; // 채널별 { 정규화 제목: 체크 여부 }
+  // 2.1.2: AI별 추천 답변 칸 (ChatGPT → Claude → Gemini) · 한 곳만 써도 됨
+  var RECO_AIS = ['chatgpt', 'claude', 'gemini'];
+  var RECO_NAME = { chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini' };
   function readReco() { var d = loadJSON(KEY_RECO, null); return d && typeof d === 'object' && d.byCh && typeof d.byCh === 'object' ? d : { v: 1, byCh: {} }; }
-  function recoOf(ch) {
-    var r = readReco().byCh[ch];
-    return r && typeof r === 'object' ? { q: str(r.q).slice(0, 60000), qAuto: str(r.qAuto).slice(0, 60000), qSig: str(r.qSig), ans: str(r.ans).slice(0, 60000), at: toTime(r.at), open: !!r.open } : { q: '', qAuto: '', qSig: '', ans: '', at: 0, open: false };
+  // 채널 하나의 추천 기록 정리. 2.1.1까지의 답변(ans 한 칸)은 ChatGPT 칸으로 읽음 (원래 값은 지우지 않고 그대로 둠)
+  function normRecoRec(r) {
+    r = r && typeof r === 'object' ? r : {};
+    var hasA = r.answers && typeof r.answers === 'object', a = {}, aa = {};
+    RECO_AIS.forEach(function (k) {
+      a[k] = str(hasA ? r.answers[k] : (k === 'chatgpt' ? r.ans : '')).slice(0, 60000);
+      aa[k] = toTime(r.aat && r.aat[k]) || (!hasA && k === 'chatgpt' && a[k] ? toTime(r.at) : 0);
+    });
+    var out = {
+      q: str(r.q).slice(0, 60000), qAuto: str(r.qAuto).slice(0, 60000), qSig: str(r.qSig).slice(0, 80),
+      answers: a, aat: aa,
+      mq: str(r.mq).slice(0, 60000), mqAuto: str(r.mqAuto).slice(0, 60000), mqSig: str(r.mqSig).slice(0, 80),
+      mans: str(r.mans).slice(0, 60000), mai: RECO_AIS.indexOf(r.mai) >= 0 ? r.mai : '', mat: toTime(r.mat),
+      pick: str(r.pick).slice(0, 300), at: toTime(r.at), open: !!r.open
+    };
+    if (typeof r.ans === 'string' && r.ans) out.ans = r.ans.slice(0, 60000); // 예전 형식 값 보존
+    return out;
   }
+  function recoHas(r) { return !!(r.q.trim() || r.mans.trim() || RECO_AIS.some(function (k) { return r.answers[k].trim(); })); }
+  function recoOf(ch) { return normRecoRec(readReco().byCh[ch]); }
   function setReco(ch, patch) {
     var d = readReco(), cur = recoOf(ch);
     Object.keys(patch).forEach(function (k) { cur[k] = patch[k]; });
@@ -3171,28 +3212,60 @@
     var card = $('#recoCard');
     try { card.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { /* 무시 */ }
   }
-  // 추천 답변의 주제마다 중복 상태: same(이 채널에 같은 제목 · 등록 안 함) / pair(시니어 짝 채널에 같은 제목) / similar(비슷한 제목 · 참고) / new
-  function recoRows(c, ans) {
-    var titles = CHX.parseRecoTopics(ans), own = regTopics(c.id), pc = pairChannel(c), pairList = pc ? topicsOf(pc.id) : [];
-    var picked = recoPicked[c.id] || (recoPicked[c.id] = {});
-    var inList = {};
-    return titles.map(function (title) {
-      var k = normTitle(title), d = dupCheck(title, own), row = { title: title, key: k, kind: 'new', why: '' };
-      var pairSame = pairList.find(function (t) { return normTitle(t.title) === k; });
-      if (d.same.length) { row.kind = 'same'; row.why = '이미 있는 주제: ‘' + d.same[0].title + '’ (' + dupLabel(d.same[0]) + ')'; }
-      else if (inList[k]) { row.kind = 'same'; row.why = '추천 목록 안에서 겹침'; }
-      else if (pairSame) { row.kind = 'pair'; row.why = (pc ? pc.name : '다른 시니어 채널') + '에 같은 주제: ‘' + pairSame.title + '’'; }
-      else if (d.similar.length) { row.kind = 'similar'; row.why = '비슷한 주제(참고): ‘' + d.similar[0].title + '’'; }
-      inList[k] = true;
-      row.checked = row.kind === 'same' ? false : (picked.hasOwnProperty(k) ? picked[k] : row.kind !== 'pair');
-      return row;
+  function filledAis(r) { return RECO_AIS.filter(function (k) { return r.answers[k].trim(); }); }
+  // 세 AI 답변의 후보 (AI마다 10개까지 · 최대 30개). 같은 제목은 하나로 합치고, 이미 있는 주제는 앱이 먼저 뺌
+  function recoCands(c, r) {
+    var own = regTopics(c.id), idx = {}, out = [], dropped = [];
+    RECO_AIS.forEach(function (k) {
+      CHX.parseRecoRanked(r.answers[k]).slice(0, 10).forEach(function (x) {
+        var key = normTitle(x.title); if (!key) return;
+        if (idx[key]) { if (idx[key].from.indexOf(RECO_NAME[k]) < 0) idx[key].from.push(RECO_NAME[k]); return; }
+        var d = dupCheck(x.title, own), row = { title: x.title, key: key, from: [RECO_NAME[k]] };
+        idx[key] = row;
+        if (d.same.length) { row.same = d.same[0]; dropped.push(row); } else out.push(row);
+      });
     });
+    return { list: out, dropped: dropped };
   }
-  var recoTimer = 0;
+  function mergeSig(c, r) { return textSig(JSON.stringify(recoCands(c, r).list.map(function (x) { return [x.title, x.from]; })) + '|' + recoSig(c)); }
+  function mergeQuestion(c, r) { return CHX.buildRecoMergePrompt(c, recoGroups(c).groups, recoCands(c, r).list, 10); }
+  // 최종 추천 목록 (하나만): 통합 결과가 있으면 그것, AI 답변이 하나뿐이면 그 답변. 이미 있는 주제는 빼고 10개까지
+  function recoFinal(c, r) {
+    var src, mode, f = filledAis(r);
+    if (r.mans.trim()) { src = CHX.parseRecoRanked(r.mans); mode = 'merge'; }
+    else if (f.length === 1) { src = CHX.parseRecoRanked(r.answers[f[0]]).slice(0, 10); mode = f[0]; }
+    else return { mode: f.length ? 'need' : 'none', rows: [], dropped: 0 };
+    var own = regTopics(c.id), pc = pairChannel(c), pairList = pc ? topicsOf(pc.id) : [], seen = {}, rows = [], dropped = 0, outside = 0;
+    // 통합 결과: AI 후보(앱이 뺀 같은 제목 포함)에 없던 주제는 고를 수 없게 표시 (통합 AI가 새로 지어낸 주제)
+    var cand = null; // (dupCheck는 id가 같은 항목을 건너뛰므로 후보마다 id를 붙임)
+    if (mode === 'merge') { var cc = recoCands(c, r); cand = cc.list.concat(cc.dropped).map(function (x, i) { return { id: 'cand' + i, title: x.title }; }); }
+    src.forEach(function (x) {
+      var key = normTitle(x.title); if (!key || seen[key]) return;
+      seen[key] = true;
+      var d = dupCheck(x.title, own);
+      if (d.same.length) { dropped++; return; }
+      var pairSame = pairList.find(function (t) { return normTitle(t.title) === key; });
+      var row = { rank: 0, title: x.title, key: key, reason: x.reason, similar: d.similar[0] || null, pair: pairSame ? (pc.name + '에 같은 주제: ‘' + pairSame.title + '’') : '', outside: false, from: '' };
+      if (cand) {
+        var cd = dupCheck(x.title, cand);
+        if (!cd.same.length) {
+          if (cd.similar.length) row.from = cd.similar[0].title; // 후보 제목을 조금 고쳐 쓴 경우 (참고 표시)
+          else { row.outside = true; outside++; rows.push(row); return; }
+        }
+      }
+      if (rows.filter(function (k) { return !k.outside; }).length >= 10) return;
+      row.rank = rows.filter(function (k) { return !k.outside; }).length + 1;
+      rows.push(row);
+    });
+    // 통합한 뒤에 AI 답변이 바뀌었으면(고치거나 지움) 이 통합 결과로는 고를 수 없음 (결과는 그대로 보관)
+    var stale = mode === 'merge' && RECO_AIS.some(function (k) { return (r.aat[k] || 0) > r.mat; });
+    return { mode: mode, rows: rows, dropped: dropped, outside: outside, stale: stale };
+  }
+  var recoTimer = {};
   function renderReco(c) {
     c = c || findCh(currentChannel); if (!c) return;
     var r = recoOf(c.id), card = $('#recoCard');
-    var show = r.open || !!r.ans.trim();
+    var show = r.open || recoHas(r) && !!(r.mans.trim() || filledAis(r).length);
     card.classList.toggle('hidden', !show);
     $('#recoOpen').classList.toggle('hidden', show);
     paint(card, c.id);
@@ -3207,42 +3280,95 @@
     var stats = topicStats(c.id);
     $('#recoMeta').textContent = '질문에 넣은 기존 기록: 이 채널 주제 ' + info.own + '개 (완료 ' + stats.done + ' · 제작 중 ' + stats.doing + ' · 예정 ' + stats.todo + ')' +
       (info.pj ? ' · 프로젝트 주제 ' + info.pj + '개' : '') + (info.pairName ? ' · ' + info.pairName + ' ' + info.pair + '개' : '') + ' · 질문 ' + countText(qa.value);
-    var ta = $('#recoAns');
-    if (document.activeElement !== ta && ta.value !== r.ans) ta.value = r.ans;
-    $('#recoSaved').textContent = r.ans.trim() ? '✅ 자동 저장됨 · ' + formatDate(r.at) : '';
-    var rows = r.ans.trim() ? recoRows(c, r.ans) : [];
-    $('#recoPick').classList.toggle('hidden', !r.ans.trim());
-    var box = $('#recoList'); box.innerHTML = '';
-    rows.forEach(function (row, i) {
-      var lab = el('label', 'check-row bulk-row k-' + (row.kind === 'pair' ? 'similar' : row.kind));
-      var cb = el('input'); cb.type = 'checkbox'; cb.id = 'reco-' + i; cb.checked = row.checked; cb.disabled = row.kind === 'same'; cb.dataset.key = row.key;
-      cb.addEventListener('change', function () { (recoPicked[c.id] || (recoPicked[c.id] = {}))[row.key] = cb.checked; recoCount(); });
-      var tx = el('span', 'bulk-text'); tx.appendChild(el('span', 'bulk-title', row.title));
-      if (row.why) tx.appendChild(el('span', 'bulk-why', (row.kind === 'same' ? '⚠️ ' : 'ℹ️ ') + row.why));
-      lab.appendChild(cb); lab.appendChild(tx); box.appendChild(lab);
+    // AI별 답변 칸
+    RECO_AIS.forEach(function (k) {
+      var box = $('[data-reco-ai="' + k + '"]'), ta = $('#recoAns-' + k), v = r.answers[k];
+      if (document.activeElement !== ta && !recoTimer[k] && ta.value !== v) ta.value = v; // 저장 대기 중인 칸은 덮어쓰지 않음
+      var n = v.trim() ? CHX.parseRecoRanked(v).slice(0, 10).length : 0;
+      $('[data-reco-cnt]', box).textContent = v.trim() ? '주제 ' + n + '개' : '';
+      $('[data-reco-saved]', box).textContent = v.trim() ? '✅ 자동 저장됨 · ' + countText(v) + ' · ' + formatDate(r.aat[k] || r.at) : '';
     });
-    if (r.ans.trim() && !rows.length) box.appendChild(el('p', 'hint small', '답변에서 주제를 찾지 못했어요. ‘1. 주제’처럼 번호가 붙은 줄이 있는지 확인하세요.'));
-    recoCount();
+    var f = filledAis(r), cand = recoCands(c, r);
+    // 통합 비교: AI 답변이 두 곳 이상이거나, 이미 통합 결과가 있을 때
+    var showMerge = f.length >= 2 || !!r.mans.trim();
+    $('#recoMerge').classList.toggle('hidden', !showMerge);
+    if (showMerge) {
+      var mq = $('#recoMQ'), msig = mergeSig(c, r);
+      if (document.activeElement !== mq) {
+        if (!r.mq.trim() || (r.mqSig !== msig && r.mq === r.mqAuto)) mq.value = mergeQuestion(c, r);
+        else if (mq.value !== r.mq) mq.value = r.mq;
+      }
+      $('#recoMQCount').textContent = countText(mq.value);
+      $('#recoMergeMeta').textContent = '후보 ' + cand.list.length + '개 (' + f.map(function (k) { return RECO_NAME[k]; }).join(' · ') + ')' +
+        (cand.dropped.length ? ' · 이미 있는 주제와 제목이 같은 ' + cand.dropped.length + '개는 앱이 뺐어요' : '') + ' · 뜻이 같은 주제는 AI가 비교해요';
+      var ma = $('#recoMAns');
+      if (document.activeElement !== ma && !recoTimer.m && ma.value !== r.mans) ma.value = r.mans;
+      var stale = r.mans.trim() && RECO_AIS.some(function (k) { return (r.aat[k] || 0) > r.mat; });
+      $('#recoMSaved').textContent = r.mans.trim() ? '✅ 자동 저장됨 · ' + (r.mai ? RECO_NAME[r.mai] + ' · ' : '') + formatDate(r.mat || r.at) + (stale ? ' · ⚠️ 통합 뒤에 AI 답변이 바뀌었어요. 통합 질문을 다시 보내고 새 결과를 붙여넣어 주세요.' : '') : '';
+    }
+    // 최종 추천 (목록 하나 · 하나만 고름)
+    var fin = recoFinal(c, r), rows = fin.rows;
+    $('#recoPick').classList.toggle('hidden', fin.mode === 'none' || fin.mode === 'need');
+    var box = $('#recoList'); box.innerHTML = '';
+    var blocked = !!fin.stale;
+    var pick = !blocked && rows.some(function (x) { return x.key === r.pick && !x.outside; }) ? r.pick : '';
+    rows.forEach(function (row, i) {
+      var lab = el('label', 'check-row bulk-row k-' + (row.outside ? 'same' : (row.similar || row.pair ? 'similar' : 'new')));
+      var rb = el('input'); rb.type = 'radio'; rb.name = 'recoPick'; rb.id = 'reco-' + i; rb.value = row.key; rb.checked = row.key === pick;
+      rb.disabled = blocked || row.outside;
+      rb.addEventListener('change', function () { if (rb.checked) { setReco(c.id, { pick: row.key }); $('#recoStart').disabled = false; } });
+      var tx = el('span', 'bulk-text'), tt = el('span', 'bulk-title');
+      tt.appendChild(el('span', 'reco-rank', row.outside ? '제외' : row.rank + '위')); tt.appendChild(document.createTextNode(row.title));
+      tx.appendChild(tt);
+      if (row.outside) tx.appendChild(el('span', 'bulk-why', '⚠️ AI 추천 후보에 없던 주제예요. 통합 AI가 새로 만든 주제라 고를 수 없어요.'));
+      if (row.from) tx.appendChild(el('span', 'bulk-why', 'ℹ️ 후보 ‘' + row.from + '’의 제목을 고쳐 쓴 것 같아요.'));
+      if (row.reason) tx.appendChild(el('span', 'bulk-why', row.reason));
+      if (row.similar) tx.appendChild(el('span', 'bulk-why', 'ℹ️ 비슷한 주제(참고): ‘' + row.similar.title + '’'));
+      if (row.pair) tx.appendChild(el('span', 'bulk-why', 'ℹ️ ' + row.pair));
+      lab.appendChild(rb); lab.appendChild(tx); box.appendChild(lab);
+    });
+    var srcName = fin.mode === 'merge' ? '통합 결과' : (RECO_NAME[fin.mode] ? RECO_NAME[fin.mode] + ' 답변' : '');
+    var valid = rows.filter(function (x) { return !x.outside; }).length;
+    $('#recoPickCount').textContent = valid ? valid + '개' : '';
+    $('#recoPickNote').textContent = (blocked ? '⚠️ 통합한 뒤에 AI 답변이 바뀌었어요. 이전 통합 결과는 그대로 보관하지만 고를 수 없어요. ‘🔀 통합 비교’에서 통합 질문을 다시 보내고 새 결과를 붙여넣어 주세요. ' : '') +
+      (srcName ? srcName + '에서 뽑은 목록이에요.' + (fin.dropped ? ' 이미 있는 주제 ' + fin.dropped + '개는 뺐어요.' : '') + (fin.outside ? ' AI 추천 후보에 없던 주제 ' + fin.outside + '개는 고를 수 없어요.' : '') + (valid && valid < 10 ? ' 쓸 만한 주제가 ' + valid + '개뿐이라 그만큼만 보여 줘요.' : '') + ' 고른 주제 하나만 등록돼요.' : '');
+    $('#recoPick').classList.toggle('reco-blocked', blocked);
+    if (srcName && !rows.length) box.appendChild(el('p', 'hint small', fin.dropped ? '추천 주제가 모두 이미 있는 주제예요. 질문을 다시 보내 새 추천을 받아 보세요.' : '답변에서 주제를 찾지 못했어요. ‘1. 주제’처럼 번호가 붙은 줄이 있는지 확인하세요.'));
+    $('#recoStart').disabled = !pick;
     var now = $('#recoNow');
-    if (!r.ans.trim()) now.textContent = '지금 할 일: 아래 ‘질문 복사하고 AI 열기’를 누르고, AI 답변을 복사해 아래 칸에 붙여넣으세요.';
-    else if (rows.some(function (x) { return x.kind !== 'same'; })) now.textContent = '지금 할 일: 등록할 주제만 체크하고 ‘➕ 선택한 주제 등록’을 누르세요.';
-    else now.textContent = rows.length ? '추천 주제가 모두 등록돼 있어요. 다시 추천받으려면 질문을 다시 보내세요.' : '';
+    if (!f.length && !r.mans.trim()) now.textContent = '지금 할 일: ChatGPT·Claude·Gemini 중 한 곳 이상에서 ‘질문 복사하고 열기’ → 받은 답변을 그 AI 칸에 붙여넣으세요.';
+    else if (fin.mode === 'need') now.textContent = '지금 할 일: 아래 ‘🔀 통합 비교’에서 통합 질문을 복사해 AI 한 곳에 보내고, 결과를 붙여넣으세요.';
+    else if (blocked) now.textContent = '지금 할 일: AI 답변이 바뀌었어요. 아래 ‘🔀 통합 비교’에서 통합 질문을 다시 보내고 새 결과를 붙여넣으세요.';
+    else if (valid) now.textContent = pick ? '지금 할 일: ‘▶ 고른 주제로 제작 시작’을 누르세요.' : '지금 할 일: 맨 아래 최종 추천에서 제작할 주제 하나를 고르세요.';
+    else now.textContent = '';
   }
-  function recoCount() {
-    var cbs = $$('#recoList input[type=checkbox]'), n = cbs.filter(function (x) { return x.checked && !x.disabled; }).length;
-    $('#recoPickCount').textContent = n + '개 선택 / ' + cbs.length + '개';
-    $('#recoAdd').disabled = !n;
-  }
-  function saveRecoAns() {
-    clearTimeout(recoTimer); recoTimer = 0;
+  function saveRecoAns(k) {
+    clearTimeout(recoTimer[k]); recoTimer[k] = 0;
     var c = findCh(currentChannel); if (!c) return;
-    var v = $('#recoAns').value;
-    if (v === recoOf(c.id).ans) { renderReco(c); return; } // 다른 탭이 같은 답변을 먼저 저장했어도 이 화면 목록은 다시 그림
-    if (!setReco(c.id, { ans: v, at: Date.now(), open: true })) { toast('⚠️ 저장 공간이 부족해 추천 답변을 저장하지 못했어요. 화면의 내용은 그대로예요.'); return; }
+    var r = recoOf(c.id), v = $('#recoAns-' + k).value;
+    if (v === r.answers[k]) { renderReco(c); return; } // 다른 탭이 같은 답변을 먼저 저장했어도 이 화면 목록은 다시 그림
+    var a = Object.assign({}, r.answers), aa = Object.assign({}, r.aat), now = Date.now();
+    a[k] = v; aa[k] = now;
+    if (!setReco(c.id, { answers: a, aat: aa, at: now, open: true })) { toast('⚠️ 저장 공간이 부족해 추천 답변을 저장하지 못했어요. 화면의 내용은 그대로예요.'); return; }
+    renderReco(c);
+  }
+  // force: ‘붙여넣기’ 버튼으로 다시 받은 결과 (내용이 같아도 새로 받은 통합 결과로 봄)
+  function saveRecoMerge(force) {
+    clearTimeout(recoTimer.m); recoTimer.m = 0;
+    var c = findCh(currentChannel); if (!c) return;
+    var v = $('#recoMAns').value;
+    if (v === recoOf(c.id).mans && !(force === true && v.trim())) { renderReco(c); return; }
+    if (!setReco(c.id, { mans: v, mat: Date.now(), pick: '', open: true })) /* 새 통합 결과는 다시 고름 */ { toast('⚠️ 저장 공간이 부족해 통합 결과를 저장하지 못했어요. 화면의 내용은 그대로예요.'); return; }
     renderReco(c);
   }
   $('#recoOpen').addEventListener('click', openReco);
-  $('#recoClose').addEventListener('click', function () { var c = findCh(currentChannel); if (!c) return; saveRecoAns(); setReco(c.id, { open: false }); var r = recoOf(c.id); if (r.ans.trim()) { $('#recoCard').classList.add('hidden'); $('#recoOpen').classList.remove('hidden'); } else renderReco(c); });
+  $('#recoClose').addEventListener('click', function () {
+    var c = findCh(currentChannel); if (!c) return;
+    RECO_AIS.forEach(saveRecoAns); saveRecoMerge();
+    setReco(c.id, { open: false });
+    var r = recoOf(c.id);
+    if (filledAis(r).length || r.mans.trim()) { $('#recoCard').classList.add('hidden'); $('#recoOpen').classList.remove('hidden'); } else renderReco(c);
+  });
   $('#recoQ').addEventListener('input', function () {
     var c = findCh(currentChannel); if (!c) return;
     $('#recoQCount').textContent = countText(this.value);
@@ -3264,43 +3390,80 @@
       openAI(b.dataset.recoOpen, q, '주제 추천 질문');
     });
   });
-  $('#recoAns').addEventListener('input', function () { clearTimeout(recoTimer); recoTimer = setTimeout(saveRecoAns, 400); });
-  $('#recoAns').addEventListener('blur', saveRecoAns);
-  $('#recoPaste').addEventListener('click', function () {
-    var ta = $('#recoAns');
-    if (ta.value.trim() && !confirm('이미 붙여넣은 추천 답변이 있어요.\n새 답변으로 바꿀까요? (등록한 주제는 그대로예요)')) return;
-    pasteInto(ta, saveRecoAns);
+  RECO_AIS.forEach(function (k) {
+    var ta = $('#recoAns-' + k);
+    ta.addEventListener('input', function () { clearTimeout(recoTimer[k]); recoTimer[k] = setTimeout(function () { saveRecoAns(k); }, 400); });
+    ta.addEventListener('blur', function () { saveRecoAns(k); });
+    $('[data-reco-paste="' + k + '"]').addEventListener('click', function () {
+      if (ta.value.trim() && !confirm('이미 붙여넣은 ' + RECO_NAME[k] + ' 답변이 있어요.\n새 답변으로 바꿀까요? (등록한 주제는 그대로예요)')) return;
+      pasteInto(ta, function () { saveRecoAns(k); });
+    });
   });
-  $('#recoAll').addEventListener('click', function () { var c = findCh(currentChannel); if (!c) return; $$('#recoList input[type=checkbox]').forEach(function (x) { if (!x.disabled) { x.checked = true; (recoPicked[c.id] || (recoPicked[c.id] = {}))[x.dataset.key] = true; } }); recoCount(); });
-  $('#recoNone').addEventListener('click', function () { var c = findCh(currentChannel); if (!c) return; $$('#recoList input[type=checkbox]').forEach(function (x) { if (!x.disabled) { x.checked = false; (recoPicked[c.id] || (recoPicked[c.id] = {}))[x.dataset.key] = false; } }); recoCount(); });
-  // 선택한 주제만 등록: 등록 직전에 지금 저장된 목록과 다시 비교 (다른 탭에서 더한 주제 포함) · 같은 제목은 건너뜀
-  $('#recoAdd').addEventListener('click', function () {
+  $('#recoMQ').addEventListener('input', function () {
     var c = findCh(currentChannel); if (!c) return;
-    saveRecoAns();
-    var rows = recoRows(c, recoOf(c.id).ans);
-    var keys = $$('#recoList input[type=checkbox]').filter(function (x) { return x.checked && !x.disabled; }).map(function (x) { return x.dataset.key; });
-    var pick = rows.filter(function (r) { return keys.indexOf(r.key) >= 0 && r.kind !== 'same'; });
-    if (!pick.length) { toast('등록할 주제를 골라 주세요.'); return; }
-    var added = [], skipped = 0;
+    $('#recoMQCount').textContent = countText(this.value);
+    setReco(c.id, { mq: this.value });
+  });
+  $('#recoMRebuild').addEventListener('click', function () {
+    var c = findCh(currentChannel); if (!c) return;
+    var r = recoOf(c.id), q = mergeQuestion(c, r);
+    $('#recoMQ').value = q; setReco(c.id, { mq: q, mqAuto: q, mqSig: mergeSig(c, r) });
+    renderReco(c); toast('↻ 지금 후보로 통합 질문을 다시 만들었어요.');
+  });
+  $$('[data-reco-mopen]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var c = findCh(currentChannel); if (!c) return;
+      var r = recoOf(c.id), q = $('#recoMQ').value.trim() ? $('#recoMQ').value : mergeQuestion(c, r);
+      setReco(c.id, { mq: q, mqAuto: r.mq === r.mqAuto || !r.mq ? q : r.mqAuto, mqSig: mergeSig(c, r), mai: b.dataset.recoMopen, open: true });
+      saveUi();
+      openAI(b.dataset.recoMopen, q, '추천 통합 비교 질문');
+    });
+  });
+  $('#recoMAns').addEventListener('input', function () { clearTimeout(recoTimer.m); recoTimer.m = setTimeout(saveRecoMerge, 400); });
+  $('#recoMAns').addEventListener('blur', saveRecoMerge);
+  $('#recoMPaste').addEventListener('click', function () {
+    var ta = $('#recoMAns');
+    if (ta.value.trim() && !confirm('이미 붙여넣은 통합 결과가 있어요.\n새 결과로 바꿀까요?')) return;
+    pasteInto(ta, function () { saveRecoMerge(true); });
+  });
+  // 고른 주제 하나만 등록하고 바로 제작 시작. 등록 직전에 지금 저장된 목록과 다시 비교 (다른 탭에서 더한 주제 · 프로젝트에만 있는 주제 포함)
+  $('#recoStart').addEventListener('click', function () {
+    var c = findCh(currentChannel); if (!c) return;
+    RECO_AIS.forEach(saveRecoAns); saveRecoMerge();
+    var r = recoOf(c.id), fin = recoFinal(c, r);
+    if (fin.stale) { toast('⚠️ 통합한 뒤에 AI 답변이 바뀌었어요. 통합 결과를 다시 받아 주세요.'); renderReco(c); return; }
+    var row = fin.rows.find(function (x) { return x.key === r.pick && !x.outside; });
+    if (!row) { toast('제작할 주제를 하나 골라 주세요.'); return; }
+    var added = null, exist = null, projOnly = null;
     var ok = mutateTopics(function (st) {
       if (!st.byCh[c.id]) st.byCh[c.id] = [];
-      var have = {};
-      st.byCh[c.id].forEach(function (t) { have[normTitle(t.title)] = true; });
-      regTopics(c.id).forEach(function (t) { if (t.pid) have[normTitle(t.title)] = true; }); // 저장된 프로젝트에만 있는 주제도 다시 등록하지 않음
-      pick.forEach(function (r) {
-        if (!r.key || have[r.key]) { skipped++; return; }
-        have[r.key] = true;
-        var now = Date.now(), t = { id: newTopicId(), title: r.title.slice(0, TOPIC_MAX), memo: '', status: 'todo', prev: '', createdAt: now, updatedAt: now, doneAt: 0 };
-        st.byCh[c.id].push(t); added.push(t);
-      });
-      if (!added.length) return false;
+      exist = st.byCh[c.id].find(function (t) { return normTitle(t.title) === row.key; }) || null;
+      if (exist) return false;
+      projOnly = regTopics(c.id).find(function (t) { return t.pid && normTitle(t.title) === row.key; }) || null;
+      if (projOnly) return false;
+      var now = Date.now();
+      added = { id: newTopicId(), title: row.title.slice(0, TOPIC_MAX), memo: '', status: 'todo', prev: '', createdAt: now, updatedAt: now, doneAt: 0 };
+      st.byCh[c.id].push(added);
     });
-    if (!ok && !skipped) { setStatus('#recoStatus', 'error', '⚠️ 저장하지 못했어요. 지금 주제 목록은 그대로예요.'); return; }
-    pick.forEach(function (r) { delete (recoPicked[c.id] || {})[r.key]; });
-    setStatus('#recoStatus', 'ok', '➕ ' + added.length + '개를 ‘제작 예정’으로 등록했어요.' + (skipped ? ' ' + skipped + '개는 이미 있는 주제라 건너뛰었어요.' : ''));
-    toast('➕ 주제 ' + added.length + '개를 등록했어요.');
+    if (exist || projOnly) {
+      var t0 = exist || projOnly;
+      showModal({
+        title: '⚠️ 같은 주제가 이미 있어요',
+        body: [el('p', null, '‘' + row.title + '’'), el('p', 'hint small', '방금 다른 곳에서 같은 주제가 등록됐어요. 같은 주제는 다시 등록하지 않아요. 기존 주제는 그대로예요.')],
+        actions: [
+          projOnly ? { id: 'recoDupOpen', label: '저장된 프로젝트 열기', cls: 'btn primary', onClick: function () { setTimeout(function () { openProject(projOnly.pid); }, 0); } }
+            : { id: 'recoDupOpen', label: '기존 주제로 진행', cls: 'btn primary', onClick: function () { setTimeout(function () { startProduction(c.id, t0.id); }, 0); } },
+          { id: 'recoDupCancel', label: '닫기', cls: 'btn ghost' }
+        ]
+      });
+      renderReco(c);
+      return;
+    }
+    if (!ok || !added) { setStatus('#recoStatus', 'error', '⚠️ 저장하지 못했어요. 지금 주제 목록은 그대로예요.'); return; }
+    setReco(c.id, { pick: '' });
+    toast('➕ ‘' + added.title + '’을 등록하고 제작을 시작해요.');
     afterTopicChange();
-    renderReco(c);
+    startProduction(c.id, added.id);
   });
 
   // ---- 수정 · 상태 · 메모 · 삭제 ----
@@ -3363,8 +3526,10 @@
             var l = st.byCh[ch] || [];
             var i = l.findIndex(function (k) { return k.id === id; });
             if (i < 0) return false;
-            l.splice(i, 1);
+            var gone = l.splice(i, 1)[0];
             if (st.cur[ch] === id) delete st.cur[ch];
+            if (!st.deleted) st.deleted = {};
+            st.deleted[ch] = (st.deleted[ch] || []).concat([{ id: gone.id, title: gone.title, at: Date.now() }]).slice(-DELETED_MAX);
           });
           afterTopicChange();
           toast(ok ? '🗑️ 주제를 지웠어요.' : '이미 지워졌거나 저장하지 못했어요.');
@@ -3660,7 +3825,6 @@
         afterProjectChange();
       } },
       { id: 'pjNameCancel', label: '취소', cls: 'btn ghost' }] });
-    setTimeout(function () { try { inp.focus(); inp.select(); } catch (e) { /* 무시 */ } }, 50);
   }
   function duplicateProject(pid) {
     writeDraft();
@@ -4964,7 +5128,7 @@
     var ci = projChannelInfo(p), v = this.value;
     if (v === 'cur') fillFmtFields(projFmt(p));
     else if (v === 'ch') fillFmtFields(CHX.channelFormat(ci.ch));
-    else if (v === 'new') { fillFmtFields(projFmt(p), ''); $('#fmEdit').open = true; try { $('#fmName').focus(); } catch (e) { /* 무시 */ } }
+    else if (v === 'new') { fillFmtFields(projFmt(p), ''); $('#fmEdit').open = true; showField($('#fmName')); }
     else if (v.indexOf('pre:') === 0) { var pf = CHX.presetFormat(ci.ch, v.slice(4)); if (pf) { fillFmtFields(pf); toast('🎞️ ‘' + pf.name + '’ 규칙을 불러왔어요. ‘이번 영상에만 적용’이나 ‘채널 기본 포멧으로 저장’을 누르세요.'); } }
     else { var f = chFormats(ci).find(function (x) { return 'f:' + x.id === v; }); if (f) fillFmtFields(f); }
   });
@@ -4972,7 +5136,7 @@
   $('#fmFromPaste').addEventListener('click', function () {
     var p = findProject(currentProject); if (!p) return;
     var ci = projChannelInfo(p), txt = $('#fmPasteText').value.trim();
-    if (!txt) { toast('AI 포멧 분석 결과를 먼저 붙여넣으세요.'); try { $('#fmPasteText').focus(); } catch (e) { /* 무시 */ } return; }
+    if (!txt) { toast('AI 포멧 분석 결과를 먼저 붙여넣으세요.'); showField($('#fmPasteText')); return; }
     var f = projFmt(p);
     var first = txt.split('\n').map(function (l) { return l.replace(/^[#*\s\-•\d.)]+/, '').replace(/\*\*/g, '').trim(); }).find(function (l) { return l && l.length <= 30; });
     fillFmtFields(Object.assign({}, f, { name: (first || 'AI 분석 포멧').slice(0, 40), note: txt.slice(0, 4000) }));
@@ -4995,7 +5159,7 @@
     var p = findProject(currentProject); if (!p) return;
     var ci = projChannelInfo(p); if (!ci.ch) return;
     var f = normFmt(fmtFields());
-    if (!f) { toast('새 포멧의 이름을 적어 주세요.'); try { $('#fmName').focus(); } catch (e) { /* 무시 */ } return; }
+    if (!f) { toast('새 포멧의 이름을 적어 주세요.'); showField($('#fmName')); return; }
     var same = chFormats(ci).find(function (x) { return x.name === f.name; });
     if (same && !confirm('‘' + f.name + '’ 포멧이 이미 있어요. 새 내용으로 바꿔 저장할까요?\n(취소하면 아무것도 바뀌지 않아요)')) return;
     var ok = mutateChannels(function (st) {
@@ -5507,7 +5671,11 @@
     var a = el('a', cls || 'aw-name', AIS[k].name + ' ↗');
     a.href = AIS[k].url; a.target = '_blank'; a.rel = 'noopener noreferrer';
     a.setAttribute('aria-label', AIS[k].name + ' 열기 (새 창)');
-    a.addEventListener('click', function () { flushFlow(); saveUi(); });
+    a.addEventListener('click', function (ev) {
+      flushFlow(); saveUi();
+      // 여는 방식을 ‘앱으로 열기’로 고른 안드로이드: 다른 AI 버튼과 같은 방식으로 앱 열기
+      if (prefs.openMode === 'app' && IS_ANDROID && AIS[k].pkg) { ev.preventDefault(); location.href = appIntentUrl(AIS[k], AIS[k].url); }
+    });
     return a;
   }
   function aiCardBase(k, role) {
@@ -5750,7 +5918,7 @@
   }
   function pickTopic(p, title) {
     title = (title || '').replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
-    if (!title) { toast('주제를 적거나 목록에서 고르세요.'); $('#flTopicIn').focus(); return; }
+    if (!title) { toast('주제를 적거나 목록에서 고르세요.'); showField($('#flTopicIn')); return; }
     var same = topicsOf(p.channel).filter(function (t) { return normTitle(t.title) === normTitle(title); });
     // 같은 채널에 같은 주제가 있으면 새로 등록하지 않고 그 주제를 씀 (중복 등록 방지)
     var picked = same.find(function (t) { return t.id === p.topicId; }) || same.find(isOpenTopic) || same[0] || null;
@@ -5792,7 +5960,7 @@
     box.appendChild(el('p', 'hint small', (picked ? '같은 채널에 같은 주제가 있어 새로 등록하지 않고 그 주제로 진행해요. ' : '') + '기존 주제는 지우거나 합치지 않아요. 진행할지는 직접 정하세요.'));
     var row = el('div', 'row wrap');
     row.appendChild(makeBtn(picked ? '이 주제로 진행 (새로 등록하지 않음)' : '그래도 이 주제로 진행', 'btn primary', link));
-    row.appendChild(makeBtn('다시 고르기', 'btn ghost', function () { box.classList.add('hidden'); $('#flTopicIn').focus(); }));
+    row.appendChild(makeBtn('다시 고르기', 'btn ghost', function () { box.classList.add('hidden'); showField($('#flTopicIn')); }));
     box.appendChild(row);
   }
 
@@ -6111,7 +6279,7 @@
     var p = findProject(currentProject); if (!p) return;
     if (!finSave()) { toast('최종 대본을 저장하지 못해 완료 처리를 멈췄어요. 화면의 대본은 그대로예요.'); return; }
     p = findProject(p.id) || p;
-    if (!p.steps.final.finalText.trim()) { toast('최종 대본이 아직 저장되지 않았어요. 🅱️ 칸에 대본을 붙여넣은 뒤 눌러 주세요.'); try { $('#pjFinal').focus(); } catch (e) { /* 무시 */ } return; }
+    if (!p.steps.final.finalText.trim()) { toast('최종 대본이 아직 저장되지 않았어요. 🅱️ 칸에 대본을 붙여넣은 뒤 눌러 주세요.'); showField($('#pjFinal')); return; }
     if (!scriptFmtOk(p)) { toast('포멧을 바꾼 뒤 새 포멧 대본이 아직 저장되지 않았어요. 새 대본을 붙여넣거나 포멧을 되돌린 뒤 눌러 주세요. (지금 대본은 그대로 있어요)'); return; }
     if (scriptDone(p)) {
       if (!confirm('제작 완료를 취소할까요?\n주제는 ‘제작 중’으로 돌아가요. (최종 대본은 그대로예요)')) return;
@@ -6263,7 +6431,7 @@
   function addAndThen(next) {
     var ch = currentChannel, input = $('#topicInput');
     var title = input.value.replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
-    if (!title) { toast('주제를 입력하세요.'); input.focus(); return; }
+    if (!title) { toast('주제를 입력하세요.'); showField(input); return; }
     function open(t) { input.value = ''; if (t.pid) { openProject(t.pid); return; } if (next === 'start') startProduction(ch, t.id, true); else newProject(ch, t.id); }
     function go() {
       var add = addTopics(ch, [title], 'todo');

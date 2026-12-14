@@ -129,54 +129,58 @@ function seedTopics(now) {
     await p.click('[data-reco-open="chatgpt"]'); await sleep(400);
     rec('질문 복사하고 ChatGPT 열기 → 클립보드에 추천 질문', (await clip(p)) === q);
 
-    // 추천 답변 붙여넣기 → 중복 검사 (띄어쓰기·특수문자·해시태그 차이) → 선택 등록
-    const ANS = ['1. **겨울철 보일러 동파 막는 법** | 기존과 다름', '2. 시니어 예시 주제 03 | 겹침', '3. #시니어  예시-주제 04! | 해시태그·문장부호만 다름', '4. 휴대폰 글씨 크게 하는 법 — 설명', '5) 무릎 덜 아픈 계단 오르기 | x', '6. 겨울철 보일러 동파 막는 법 | 목록 안 겹침'].join('\n');
-    await setVal(p, '#recoAns', ANS); await sleep(600);
-    const rows = await p.$$eval('#recoList label', a => a.map(e => ({ t: e.querySelector('.bulk-title').textContent, c: e.querySelector('input').checked, d: e.querySelector('input').disabled })));
-    rec('답변에서 추천 주제만 뽑음 (번호·굵은 글씨·설명 제거, 목록 안 겹침 1개로)', rows.map(r => r.t).join('/') === '겨울철 보일러 동파 막는 법/시니어 예시 주제 03/#시니어  예시-주제 04!/휴대폰 글씨 크게 하는 법/무릎 덜 아픈 계단 오르기'.replace('#시니어  예시-주제 04!', '#시니어 예시-주제 04!'), rows.map(r => r.t).join('/'));
-    rec('같은 제목·띄어쓰기·특수문자·해시태그만 다른 주제는 등록 막음 (체크 해제·선택 불가)', rows[1].d && !rows[1].c && rows[2].d && !rows[2].c);
-    rec('새 주제는 기본으로 선택됨', rows[0].c && rows[3].c && rows[4].c && !rows[0].d);
-    await p.click('#recoNone'); await sleep(100);
-    rec('선택 해제 → 아무것도 선택 안 됨 · 등록 버튼 꺼짐', (await p.$$eval('#recoList input:checked', a => a.length)) === 0 && await p.$eval('#recoAdd', e => e.disabled));
-    await p.click('#recoAll'); await sleep(100);
-    rec('전체 선택 → 중복이 아닌 3개만 선택', (await p.$$eval('#recoList input:checked', a => a.length)) === 3);
-    await p.click('#recoList label:nth-child(5) input'); await sleep(100); // '무릎…' 빼기
-    await p.click('#recoAdd'); await sleep(400);
+    // 추천 답변 붙여넣기 → 중복 검사 (띄어쓰기·특수문자·해시태그 차이) → 최종 목록 하나 → 하나만 골라 등록·제작 시작
+    // (2.1.2: 여러 개 체크 등록 → 하나만 골라 바로 제작으로 바뀜. 같은 검사 항목은 새 방식으로 그대로 확인)
+    const ANS = ['1. **겨울철 보일러 동파 막는 법** | 기존과 다름', '2. 시니어 예시 주제 03 | 겹침', '3. #시니어  예시-주제 04! | 해시태그·문장부호만 다름', '4. 휴대폰 글씨 크게 하는 법 — 설명', '5) 무릎 덜 아픈 계단 오르기 | x', '6. 겨울철 보일러 동파 막는 법 | 목록 안 겹침', '7. 예시 추천 시작 주제 | 고를 주제'].join('\n');
+    await setVal(p, '#recoAns-chatgpt', ANS); await sleep(600);
+    const rowT = g => g.$$eval('#recoList label', a => a.map(e => e.querySelector('.bulk-title').lastChild.textContent));
+    const rows = await rowT(p);
+    rec('답변에서 추천 주제만 뽑음 (번호·굵은 글씨·설명 제거, 목록 안 겹침 1개로)', rows.join('/') === '겨울철 보일러 동파 막는 법/휴대폰 글씨 크게 하는 법/무릎 덜 아픈 계단 오르기/예시 추천 시작 주제', rows.join('/'));
+    rec('같은 제목·띄어쓰기·특수문자·해시태그만 다른 주제는 최종 목록에서 뺌 (뺀 개수 안내)', !rows.some(t => /예시.?주제 0[34]/.test(t)) && /이미 있는 주제 2개는 뺐어요/.test(await p.textContent('#recoPickNote')), await p.textContent('#recoPickNote'));
+    rec('순위·선정 이유 표시 · 처음에는 아무것도 고르지 않음 · 시작 버튼 꺼짐', (await p.textContent('#recoList label:first-child')).includes('1위') && (await p.textContent('#recoList')).includes('기존과 다름') && (await p.$$eval('#recoList input:checked', a => a.length)) === 0 && await p.$eval('#recoStart', e => e.disabled));
+    await p.click('#recoList label:nth-child(1) input'); await sleep(100);
+    await p.click('#recoList label:nth-child(4) input'); await sleep(100);
+    rec('주제는 하나만 고를 수 있음 (다른 것을 고르면 앞의 선택이 풀림)', (await p.$$eval('#recoList input:checked', a => a.length)) === 1 && await p.$eval('#recoList label:nth-child(4) input', e => e.checked) && !(await p.$eval('#recoStart', e => e.disabled)));
+    await p.click('#recoStart'); await sleep(700);
     let st = await topics(p, 'senior-tips');
-    rec('선택한 주제만 ‘제작 예정’으로 등록 (2개)', st.length === 64 && st.slice(-2).map(t => t.title + ':' + t.status).join(',') === '겨울철 보일러 동파 막는 법:todo,휴대폰 글씨 크게 하는 법:todo', st.slice(-3).map(t => t.title).join(','));
-    rec('등록 결과 안내', /2개를 ‘제작 예정’으로 등록/.test(await p.textContent('#recoStatus')));
-    await p.click('#recoAll'); await sleep(100);
-    await p.click('#recoAdd'); await sleep(400);
-    st = await topics(p, 'senior-tips');
-    rec('다시 등록해도 같은 주제가 두 번 들어가지 않음', st.filter(t => t.title === '겨울철 보일러 동파 막는 법').length === 1 && st.length === 65 && st[64].title === '무릎 덜 아픈 계단 오르기');
+    const pidR = await curPid(p);
+    rec('고른 주제 하나만 등록하고 바로 제작 시작 (프로젝트 열림 · 제작 중)', st.length === 63 && st[62].title === '예시 추천 시작 주제' && st[62].status === 'doing' && !!pidR, st.slice(-2).map(t => t.title + ':' + t.status).join(','));
+    rec('고르지 않은 주제는 등록하지 않음', !st.some(t => ['겨울철 보일러 동파 막는 법', '휴대폰 글씨 크게 하는 법', '무릎 덜 아픈 계단 오르기'].includes(t.title)));
     rec('기존 주제는 지우거나 바꾸지 않음', SENIOR.every((t, i) => st[i].title === t && st[i].status === 'done'));
+    await p.goto(BASE + '#channel/senior-tips'); await sleep(400);
+    rec('등록한 주제는 다시 열어도 최종 목록에서 빠짐 (다시 고를 수 없음)', !(await rowT(p)).includes('예시 추천 시작 주제') && (await rowT(p)).length === 3);
+    // 다음 주제 제작 검사용으로 주제 3개를 직접 추가 (주제 직접 추가 기능)
+    for (const t of ['겨울철 보일러 동파 막는 법', '휴대폰 글씨 크게 하는 법', '무릎 덜 아픈 계단 오르기']) {
+      await p.fill('#topicInput', t); await p.click('#topicAddBtn'); await sleep(250);
+      if (await p.isVisible('#dupAdd')) { await p.click('#dupAdd'); await sleep(250); }
+    }
     // 다른 탭이 먼저 같은 제목을 등록해도 등록 직전에 다시 확인
-    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('ats.topics.v1')); d.byCh['senior-tips'].push({ id: 'other-tab-1', title: '새 주제 다른탭', memo: '', status: 'todo', prev: '', createdAt: Date.now(), updatedAt: Date.now(), doneAt: 0 }); d._rev++; localStorage.setItem('ats.topics.v1', JSON.stringify(d)); });
-    await setVal(p, '#recoAns', '1. 새 주제 다른 탭 | x\n2. 아주 새로운 주제 | y'); await sleep(600);
-    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('ats.topics.v1')); d.byCh['senior-tips'].push({ id: 'other-tab-2', title: '아주 새로운 주제', memo: '', status: 'todo', prev: '', createdAt: Date.now(), updatedAt: Date.now(), doneAt: 0 }); d._rev++; localStorage.setItem('ats.topics.v1', JSON.stringify(d)); });
-    await p.click('#recoAll').catch(() => {}); await sleep(100);
-    if (!(await p.$eval('#recoAdd', e => e.disabled))) { await p.click('#recoAdd'); await sleep(400); }
+    await setVal(p, '#recoAns-chatgpt', '1. 아주 새로운 주제 | y\n2. 다른 새 주제 | z'); await sleep(600);
+    await p.click('#recoList label:nth-child(1) input'); await sleep(100);
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('ats.topics.v1')); d.byCh['senior-tips'].push({ id: 'other-tab-2', title: '아주  새로운 주제!', memo: '', status: 'todo', prev: '', createdAt: Date.now(), updatedAt: Date.now(), doneAt: 0 }); d._rev++; localStorage.setItem('ats.topics.v1', JSON.stringify(d)); });
+    await p.$eval('#recoStart', e => e.click()); await sleep(400);
     st = await topics(p, 'senior-tips');
-    rec('등록 직전 다시 비교: 다른 탭에서 먼저 넣은 같은 제목은 건너뜀', st.filter(t => t.title === '아주 새로운 주제').length === 1 && st.filter(t => t.title.replace(/\s/g, '') === '새주제다른탭').length === 1);
+    rec('등록 직전 다시 비교: 다른 탭에서 먼저 넣은 같은 제목은 등록하지 않고 안내', st.filter(t => t.title.replace(/[\s!]/g, '') === '아주새로운주제').length === 1 && st.length === 67 && await p.isVisible('#modal') && (await p.textContent('#modalTitle')).includes('같은 주제'), st.length + '');
+    await closeModal(p);
 
     // 추천 결과 자동 저장 · 화면 복구
     const reco = await stored(p, KEY_RECO);
-    rec('추천 답변 자동 저장 (채널별, 주제 목록과 별도 키)', reco && reco.byCh['senior-tips'] && reco.byCh['senior-tips'].ans.includes('아주 새로운 주제'));
+    rec('추천 답변 자동 저장 (채널별 · AI별 칸, 주제 목록과 별도 키)', reco && reco.byCh['senior-tips'] && reco.byCh['senior-tips'].answers.chatgpt.includes('아주 새로운 주제'));
     await p.goto(BASE); await sleep(400);
-    rec('주소 없이 다시 열면 마지막 채널 화면으로 · 추천 답변 그대로', (await p.evaluate(() => location.hash)) === '#channel/senior-tips' && await p.isVisible('#recoCard') && (await p.inputValue('#recoAns')).includes('아주 새로운 주제'));
+    rec('주소 없이 다시 열면 마지막 채널 화면으로 · 추천 답변 그대로', (await p.evaluate(() => location.hash)) === '#channel/senior-tips' && await p.isVisible('#recoCard') && (await p.inputValue('#recoAns-chatgpt')).includes('아주 새로운 주제'));
 
     // ===== 2. 다음 주제 제작: 등록 순서대로 '제작 예정' → 제작 중 → 이어하기 =====
     rec('다음 제작 주제 = 등록 순서상 첫 제작 예정 주제', (await p.textContent('#pgNext')) === '겨울철 보일러 동파 막는 법');
     await p.click('#nextTopic'); await sleep(700);
     const pidA = await curPid(p);
     st = await topics(p, 'senior-tips');
-    rec('다음 주제 제작 → 프로젝트 열림 · 주제는 ‘제작 중’', !!pidA && st.find(t => t.title === '겨울철 보일러 동파 막는 법').status === 'doing');
+    rec('다음 주제 제작 → 프로젝트 열림 · 주제는 ‘제작 중’', !!pidA && pidA !== pidR && st.find(t => t.title === '겨울철 보일러 동파 막는 법').status === 'doing');
     rec('주제가 이미 정해져 있어 주제 추천 단계를 건너뜀', !/① 주제/.test(await p.textContent('#flowNow')), await p.textContent('#flowNow'));
     await p.goto(BASE + '#channel/senior-tips'); await sleep(400);
     rec('제작 중인 작업은 채널 ‘이어하기’에 표시', await p.isVisible('#chResume') && (await p.textContent('#chResumeList')).includes('겨울철 보일러 동파 막는 법'));
     rec('다음 제작 주제는 그다음 제작 예정 주제로', (await p.textContent('#pgNext')) === '휴대폰 글씨 크게 하는 법');
     const s1 = await p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDone', 'pgLeft'].map(id => document.getElementById(id).textContent).join(',') + ',' + document.getElementById('pgRate').textContent);
-    rec('진행 상황 자동 갱신 (전체·예정·제작 중·완료·남은 편수·완료율)', s1 === '67,4,1,62,5,완료율 93%', s1);
+    rec('진행 상황 자동 갱신 (전체·예정·제작 중·완료·남은 편수·완료율)', s1 === '67,3,2,62,5,완료율 93%', s1);
     await p.goto(BASE + '#home'); await sleep(300);
     rec('홈 이어하기에도 같은 작업 표시', await p.isVisible('#resumeCard') && (await p.textContent('#resumeList')).includes('겨울철 보일러 동파 막는 법'));
 
@@ -211,10 +215,10 @@ function seedTopics(now) {
     rec('완료 버튼 표시가 바뀜', (await p.textContent('#fbDone')).includes('제작 완료됨'));
     await p.goto(BASE + '#channel/senior-tips'); await sleep(400);
     const s2 = await p.evaluate(() => ['pgTotal', 'pgTodo', 'pgDoing', 'pgDone', 'pgLeft'].map(id => document.getElementById(id).textContent).join(',') + ',' + document.getElementById('pgRate').textContent);
-    rec('완료율 자동 갱신 (완료 63 · 남은 4)', s2 === '67,4,0,63,4,완료율 94%', s2);
-    rec('완료한 프로젝트는 채널 이어하기에서 빠짐 · 미완성이 없으면 숨김', !(await p.isVisible('#chResume')));
+    rec('완료율 자동 갱신 (완료 63 · 남은 4)', s2 === '67,3,1,63,4,완료율 94%', s2);
+    rec('완료한 프로젝트는 채널 이어하기에서 빠짐 (추천으로 시작한 미완성 작업만 남음)', await p.isVisible('#chResume') && !(await p.textContent('#chResumeList')).includes('겨울철 보일러 동파 막는 법') && (await p.textContent('#chResumeList')).includes('예시 추천 시작 주제'));
     await p.goto(BASE + '#home'); await sleep(300);
-    rec('홈 이어하기에서도 빠짐 · 내 프로젝트·저장함에는 남음', !(await p.isVisible('#resumeCard')) && (await p.textContent('#projRecent')).includes('✅ 제작 완료'));
+    rec('홈 이어하기에서도 빠짐 · 내 프로젝트·저장함에는 남음', !(await p.textContent('#resumeList')).includes('겨울철 보일러 동파 막는 법') && (await p.textContent('#projRecent')).includes('✅ 제작 완료'));
     rec('홈 채널 카드 완료율도 같은 값', (await p.textContent('[data-channel="senior-tips"] .ch-prog')).includes('63/67'));
     await p.click('#nav-saved'); await sleep(300);
     rec('저장함에서 완성 대본 바로 보기 (단계를 다시 거치지 않음)', await p.isVisible('#finalsCard') && (await p.textContent('#finalsList')).includes('✅ 제작 완료'));
@@ -308,8 +312,9 @@ function seedTopics(now) {
     // 남은 주제가 없으면 추천으로 안내
     {
       const c3 = await newCtx(b); const g = await open(c3, '#channel/history-shorts');
-      rec('주제가 없으면 다음 주제 제작 대신 주제 추천으로 안내', (await g.textContent('#nextTopic')).includes('추천') && (await g.textContent('#pgNext')).includes('추천'));
-      await g.click('#nextTopic'); await sleep(300);
+      rec('미완성 작업이 없으면 채널 이어하기 숨김', !(await g.isVisible('#chResume')));
+      rec('주제가 없으면 다음 주제 제작 버튼 대신 맨 위 주제 추천으로 안내', !(await g.isVisible('#nextTopic')) && (await g.textContent('#pgNext')).includes('추천'));
+      await g.click('#recoOpen'); await sleep(300);
       rec('버튼을 누르면 주제 10개 추천이 열림', await g.isVisible('#recoCard'));
       rec('관련 없는 채널 주제를 질문에 넣지 않음 (역사 채널에 시니어 주제 없음)', !(await g.inputValue('#recoQ')).includes('시니어 예시'));
       await c3.close();
@@ -338,13 +343,16 @@ function seedTopics(now) {
       await p.goto(BASE + '#channel/salary-lab'); await sleep(400);
       await p.click('#recoOpen'); await sleep(300); if (await t2.isVisible('#recoOpen')) await t2.click('#recoOpen'); await sleep(200);
       rec('한 탭에서 연 추천 화면이 다른 탭에도 반영', await t2.isVisible('#recoCard'));
-      await setVal(p, '#recoAns', '1. 예시 복리 계산법 | a\n2. 예시 연말정산 | b'); await sleep(600);
-      await setVal(t2, '#recoAns', '1. 예시 복리 계산법 | a\n2. 예시 연말정산 | b'); await sleep(600);
-      await p.click('#recoAdd'); await sleep(400);
-      await t2.click('#recoAdd').catch(() => {}); await sleep(400);
+      await setVal(p, '#recoAns-chatgpt', '1. 예시 복리 계산법 | a\n2. 예시 연말정산 | b'); await sleep(600);
+      rec('한 탭에 붙여넣은 추천 답변이 다른 탭 화면에도 반영', (await t2.inputValue('#recoAns-chatgpt')).includes('예시 복리 계산법'));
+      await t2.click('#recoList label:nth-child(1) input'); await sleep(100);
+      await p.click('#recoList label:nth-child(1) input'); await sleep(100);
+      await p.click('#recoStart'); await sleep(600);
+      await t2.$eval('#recoStart', e => e.click()); await sleep(400);
       const sl = await topics(p, 'salary-lab');
-      rec('두 탭에서 같은 추천 주제를 등록해도 한 번만', sl.filter(t => t.title === '예시 복리 계산법').length === 1 && sl.filter(t => t.title === '예시 연말정산').length === 1, sl.map(t => t.title).join(','));
-      rec('다른 탭 화면에도 등록 결과 반영 (이미 있는 주제로 표시)', await t2.$eval('#recoList input', e => e.disabled));
+      rec('두 탭에서 같은 추천 주제로 제작을 시작해도 한 번만 등록', sl.filter(t => t.title === '예시 복리 계산법').length === 1 && !sl.some(t => t.title === '예시 연말정산'), sl.map(t => t.title).join(','));
+      await closeModal(t2);
+      rec('다른 탭 화면에도 등록 결과 반영 (최종 목록에서 빠짐)', !(await t2.textContent('#recoList')).includes('예시 복리 계산법') && (await t2.textContent('#recoList')).includes('예시 연말정산'));
       rec('여러 탭 페이지 오류 없음', t2.errs.length === 0, t2.errs.join('|'));
       await t2.close();
     }
@@ -373,10 +381,10 @@ function seedTopics(now) {
       rec('여러 주제 등록: 프로젝트에만 있는 같은 제목은 선택 불가', await g.$eval('#bulk-0', e => e.disabled && !e.checked) && await g.$eval('#bulk-1', e => !e.disabled && e.checked));
       await closeModal(g);
       await g.click('#recoOpen'); await sleep(200);
-      await setVal(g, '#recoAns', '1. 예시 프로젝트 주제 | x\n2. 추천 새 주제 | y'); await sleep(600);
-      const rr = await g.$$eval('#recoList label', a => a.map(e => [e.querySelector('input').disabled, e.textContent]));
-      rec('주제 추천: 프로젝트에만 있는 같은 제목은 선택 불가로 표시', rr[0][0] && rr[0][1].includes('저장된 프로젝트에만 있음') && !rr[1][0], JSON.stringify(rr));
-      await g.click('#recoAll'); await sleep(100); await g.click('#recoAdd'); await sleep(400);
+      await setVal(g, '#recoAns-chatgpt', '1. 예시 프로젝트 주제 | x\n2. 추천 새 주제 | y'); await sleep(600);
+      const rr = await g.$$eval('#recoList label', a => a.map(e => e.textContent));
+      rec('주제 추천: 프로젝트에만 있는 같은 제목은 최종 목록에서 뺌 (뺀 개수 안내)', rr.length === 1 && rr[0].includes('추천 새 주제') && /이미 있는 주제 1개는 뺐어요/.test(await g.textContent('#recoPickNote')), JSON.stringify(rr));
+      await g.click('#recoList label:nth-child(1) input'); await sleep(100); await g.click('#recoStart'); await sleep(600);
       const tl = await topics(g, 'cooking-shorts');
       rec('추천 등록 후에도 프로젝트 주제와 같은 제목은 주제 목록에 들어가지 않음', !tl.some(t => t.title === '예시 프로젝트 주제') && tl.some(t => t.title === '추천 새 주제') && tl.length === n0 + 1);
       rec('오류 없음 (프로젝트 주제 중복)', g.errs.length === 0, g.errs.join('|'));
@@ -400,12 +408,12 @@ function seedTopics(now) {
       await q2.click('#modalOk').catch(() => {}); await sleep(400); await closeModal(q2);
       const r3 = (await stored(q2, KEY_TP)).byCh;
       rec('같은 백업을 다시 불러와도 주제가 두 번 들어가지 않음', r3['senior-policy'].length === 62);
-      rec('전체 백업에 주제 추천 질문·답변 포함 (채널별)', !!(data.reco && data.reco.byCh['senior-tips'] && data.reco.byCh['senior-tips'].ans.includes('아주 새로운 주제') && data.reco.byCh['senior-tips'].q.includes('새로운 주제 10개')));
+      rec('전체 백업에 주제 추천 질문·답변 포함 (채널별)', !!(data.reco && data.reco.byCh['senior-tips'] && data.reco.byCh['senior-tips'].answers.chatgpt.includes('아주 새로운 주제') && data.reco.byCh['senior-tips'].q.includes('새로운 주제 10개')));
       const rc2 = await stored(q2, KEY_RECO);
-      rec('백업 복원 → 주제 추천 질문·답변도 복원', !!(rc2 && rc2.byCh['senior-tips'] && rc2.byCh['senior-tips'].ans === data.reco.byCh['senior-tips'].ans && rc2.byCh['senior-tips'].q === data.reco.byCh['senior-tips'].q));
+      rec('백업 복원 → 주제 추천 질문·답변도 복원', !!(rc2 && rc2.byCh['senior-tips'] && rc2.byCh['senior-tips'].answers.chatgpt === data.reco.byCh['senior-tips'].answers.chatgpt && rc2.byCh['senior-tips'].q === data.reco.byCh['senior-tips'].q));
       await q2.goto(BASE + '#channel/senior-tips'); await sleep(400);
       if (await q2.isVisible('#recoOpen')) { await q2.click('#recoOpen'); await sleep(200); }
-      rec('복원한 추천 답변이 채널 화면에 그대로 보임', (await q2.inputValue('#recoAns')) === data.reco.byCh['senior-tips'].ans);
+      rec('복원한 추천 답변이 채널 화면에 그대로 보임', (await q2.inputValue('#recoAns-chatgpt')) === data.reco.byCh['senior-tips'].answers.chatgpt);
       // 지금 추천 기록이 있는 채널은 덮어쓰지 않음
       const c6 = await newCtx(b); const q6 = await open(c6, '#saved');
       await q6.evaluate(() => localStorage.setItem('ats.reco.v1', JSON.stringify({ v: 1, byCh: { 'senior-tips': { q: '지금 질문', qAuto: '', qSig: '', ans: '1. 지금 답변 | x', at: Date.now(), open: true } } })));
@@ -426,18 +434,18 @@ function seedTopics(now) {
       await c2.close(); await c4.close();
     }
 
-    // ===== 9. 서비스 워커 v12 → v13 업데이트 후 데이터 보존 =====
+    // ===== 9. 서비스 워커 v13 → v14 업데이트 후 데이터 보존 =====
     {
       const c5 = await newCtx(b, { serviceWorkers: 'allow' }); const g = await open(c5);
-      // 예전 버전(v12) 캐시가 남은 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
+      // 예전 버전(v13) 캐시가 남은 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
       await g.evaluate(() => navigator.serviceWorker.ready); await sleep(300);
-      await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); const c = await caches.open('ai-triple-studio-v12'); await c.put('old-file', new Response('x')); });
+      await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); const c = await caches.open('ai-triple-studio-v13'); await c.put('old-file', new Response('x')); });
       await g.evaluate(({ tp }) => { localStorage.setItem('ats.topics.v1', JSON.stringify(tp)); }, { tp: seedTopics(Date.now()) });
       const t0 = await raw(g, KEY_TP), c0 = await raw(g, KEY_CH);
       await g.reload(); await sleep(300);
       await g.evaluate(() => navigator.serviceWorker.ready); await sleep(800);
       const keys = await g.evaluate(async () => caches.keys());
-      rec('서비스 워커 v13 설치 · 예전 v12 캐시 삭제', keys.includes('ai-triple-studio-v13') && !keys.includes('ai-triple-studio-v12'), keys.join(','));
+      rec('서비스 워커 v14 설치 · 예전 v13 캐시 삭제', keys.includes('ai-triple-studio-v14') && !keys.includes('ai-triple-studio-v13'), keys.join(','));
       rec('업데이트 후 주제·채널 데이터 그대로', (await raw(g, KEY_TP)) === t0 && (await raw(g, KEY_CH)) === c0);
       await c5.close();
     }
@@ -462,7 +470,7 @@ function seedTopics(now) {
         const bad = await check('#tab-home');
         await g.click('[data-channel="senior-tips"]'); await sleep(250);
         await g.click('#recoOpen'); await sleep(200);
-        await setVal(g, '#recoAns', '1. 아주 긴 추천 주제 제목이 화면을 넘지 않는지 확인하는 예시 주제입니다 | 이유\n2. 짧은 주제 | x'); await sleep(500);
+        await setVal(g, '#recoAns-chatgpt', '1. 아주 긴 추천 주제 제목이 화면을 넘지 않는지 확인하는 예시 주제입니다 | 이유\n2. 짧은 주제 | x'); await sleep(500);
         await g.evaluate(() => { document.querySelector('#chInfo').open = true; document.querySelector('#chTools').open = true; });
         const bad2 = await check('#tab-channel');
         if (w === 360 || w === 884) await g.screenshot({ path: path.join(OUT, `v211-channel-${w}-${theme}.png`), fullPage: false });

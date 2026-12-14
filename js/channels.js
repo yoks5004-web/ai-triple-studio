@@ -1129,8 +1129,9 @@
     blocks.push(['[답변 형식]', '- 꼭 아래 형식으로 한 줄에 하나씩, 번호를 붙여 ' + n + '줄만 써 줘.', '1. 주제 제목 | 기존 주제와 다른 점 한 줄', '2. 주제 제목 | 기존 주제와 다른 점 한 줄', '- 주제 제목에는 설명이나 따옴표·이모지를 넣지 마.']);
     return join(blocks);
   }
-  // AI 답변에서 추천 주제 제목만 뽑기 (번호·글머리표가 있는 줄 우선)
-  function parseRecoTopics(text) {
+  // AI 답변에서 추천 주제 뽑기 (번호·글머리표가 있는 줄 우선) → [{ title, reason }]
+  //  reason: 제목 뒤 ‘|’로 이어진 내용 (다른 점 · 흥미도 · 실용성 · 난이도 · 선정 이유)
+  function parseRecoRanked(text) {
     var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
     var NUM = /^\s*(?:\(?\d{1,2}\s*[.)번]|[①-⑳]|[-*•▪◦●○■□✔✅]+)\s*/;
     function title(l) {
@@ -1141,6 +1142,13 @@
       t = t.replace(/^\s*(?:주제|제목)\s*[:：]\s*/, '').replace(/^["“‘'「『]+|["”’'」』]+$/g, '').replace(/\s*\((?:확인 필요)\)\s*$/, function (m) { return ' (확인 필요)'; });
       return t.replace(/\s+/g, ' ').trim().slice(0, 200);
     }
+    function reason(l) {
+      var raw = l.replace(NUM, '').replace(/\*\*/g, '').trim();
+      var parts = raw.split(/\s*[|｜]\s*/);
+      var r = parts.length > 1 ? parts.slice(1).map(function (x) { return x.trim(); }).filter(Boolean).join(' · ') : '';
+      if (!r) { var m = /\s+[—–]\s+(.+)$/.exec(raw) || /\s+-\s+(.+)$/.exec(raw); if (m) r = m[1].trim(); }
+      return r.replace(/\s+/g, ' ').slice(0, 300);
+    }
     var numbered = lines.filter(function (l) { return NUM.test(l) && l.replace(NUM, '').trim(); });
     var src = numbered.length ? numbered : lines.filter(function (l) { var t = l.trim(); return t && t.length <= 80 && !/^\[|^#|[:：]$/.test(t); });
     var out = [], seen = {};
@@ -1149,9 +1157,41 @@
       if (!t || t.length < 2 || /^\[/.test(t)) return;
       var k = t.toLowerCase().replace(/[\s.,!?·…~'"“”‘’`()\[\]{}<>:;\-_\/\\|+=*&^%$#@]+/g, '');
       if (!k || seen[k]) return;
-      seen[k] = true; out.push(t);
+      seen[k] = true; out.push({ title: t, reason: reason(l) });
     });
     return out.slice(0, 30);
+  }
+  function parseRecoTopics(text) { return parseRecoRanked(text).map(function (x) { return x.title; }); }
+
+  // 2.1.2: 여러 AI의 추천 후보를 한 번에 비교해 최종 n개를 고르는 질문
+  //  cands: [{ title, from: ['ChatGPT', ...] }] (앱이 같은 제목으로 이미 뺀 후보는 들어오지 않음)
+  function buildRecoMergePrompt(ch, groups, cands, n) {
+    n = n || 10;
+    if (!ch) return '';
+    var name = s(ch.name) || '채널';
+    var info = ['너는 유튜브 "' + name + '" 채널의 기획자야. 여러 AI가 추천한 주제 후보를 비교해서 가장 좋은 ' + topicLabel(ch) + '를 최대 ' + n + '개 골라 줘.'];
+    var aud = audience(ch);
+    if (aud) info.push('주요 시청자: ' + aud);
+    if (s(ch.field)) info.push('콘텐츠 분야: ' + s(ch.field));
+    var fl = formatLabel(ch); if (fl || s(ch.length)) info.push('영상: ' + [fl, s(ch.length).replace(/\s*\(.*\)$/, '')].filter(Boolean).join(' · '));
+    var blocks = [['[이번 요청 · 추천 후보 통합 비교 · 최종 ' + n + '개 선정]'].concat(info)];
+    var ex = existingTopicsBlock(groups, 600);
+    blocks.push(ex.length ? ex : ['[이미 만든·만들 예정인 주제 목록]', '- (등록된 주제 없음)', '', '[중복 방지 규칙]', '- ' + DUP_RULE]);
+    var cl = ['[AI 추천 후보 · 참고 자료 ' + cands.length + '개]'];
+    cands.forEach(function (x, i) { cl.push((i + 1) + '. ' + x.title + (x.from && x.from.length ? ' (' + x.from.join('·') + ')' : '')); });
+    if (!cands.length) cl.push('- (후보 없음)');
+    blocks.push(cl);
+    var rule = ['[통합 규칙]',
+      '- 위 기존 주제 목록과 같거나 의미상 비슷한 후보는 빼 줘. 제목이 달라도 소재·물건·사건·원래 용도·핵심 내용이 같으면 같은 주제로 봐.',
+      '- 후보끼리 의미가 겹치면 더 좋은 하나만 남겨 줘.',
+      '- 흥미도, 실용성, 제작 난이도를 비교해서 순위를 정해 줘.',
+      '- 쓸 만한 후보가 ' + n + '개보다 적으면 억지로 채우지 말고 남은 만큼만 써 줘.',
+      '- 후보에 없는 새 주제를 지어내지 마.',
+      '- 사실 확인이 필요한 주제는 끝에 (확인 필요)를 붙여 줘.'];
+    if (ch.verify) rule.push('- 최신 정보가 필요한 주제는 실제로 확인할 수 없으면 확정된 것처럼 쓰지 마.');
+    blocks.push(rule);
+    blocks.push(['[답변 형식]', '- 꼭 아래 형식으로 1위부터 한 줄에 하나씩 써 줘.', '1. 주제 제목 | 흥미도 상·중·하 | 실용성 상·중·하 | 제작 난이도 쉬움·보통·어려움 | 선정 이유 한 줄', '- 주제 제목에는 설명이나 따옴표·이모지를 넣지 마.']);
+    return join(blocks);
   }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -1190,6 +1230,8 @@
     presetFormat: presetFormat,
     buildRecoPrompt: buildRecoPrompt,
     parseRecoTopics: parseRecoTopics,
+    parseRecoRanked: parseRecoRanked,
+    buildRecoMergePrompt: buildRecoMergePrompt,
     syllableCount: syllableCount,
     targetSeconds: targetSeconds,
     READ_CPS: READ_CPS,

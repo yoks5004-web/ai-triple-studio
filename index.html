@@ -41,6 +41,11 @@
 
     <!-- ⓪ 홈 -->
     <section id="tab-home" class="tab-panel active" aria-labelledby="nav-home">
+      <section id="moveHint" class="card move-hint hidden" aria-label="다른 브라우저의 기록 옮기기">
+        <p><b>📦 다른 브라우저(예: 네이버 앱)에서 쓰던 기록이 있나요?</b></p>
+        <p class="hint small">기록은 브라우저마다 따로 저장되고 <b>자동으로 옮겨지거나 공유되지 않아요.</b> 그 브라우저에서 <b>저장함 → 백업 파일 받기</b>를 한 뒤, 여기서 <b>저장함 → 백업 불러오기</b>로 옮기세요.</p>
+        <button id="moveHintOpen" type="button" class="btn sm">옮기는 방법 보기</button>
+      </section>
       <div class="sec-title">
         <h2>🎬 콘텐츠 제작 채널</h2>
       </div>
@@ -155,27 +160,65 @@
           <textarea id="recoQ" class="cp-preview" rows="8"></textarea>
           <button id="recoRebuild" type="button" class="btn sm">↻ 기존 주제로 질문 다시 만들기</button>
         </details>
-        <div class="row wrap rv-open reco-ai">
-          <button type="button" class="btn ai-chatgpt" data-reco-open="chatgpt">📋 질문 복사하고 ChatGPT 열기</button>
-          <button type="button" class="btn ai-claude" data-reco-open="claude">📋 질문 복사하고 Claude 열기</button>
-          <button type="button" class="btn ai-gemini" data-reco-open="gemini">📋 질문 복사하고 Gemini 열기</button>
+        <div class="reco-ai-list">
+          <div class="reco-ai-box" data-reco-ai="chatgpt">
+            <p class="field-label reco-ai-name">ChatGPT 추천 <span class="counter" data-reco-cnt></span></p>
+            <button type="button" class="btn ai-chatgpt block" data-reco-open="chatgpt">📋 질문 복사하고 ChatGPT 열기</button>
+            <label for="recoAns-chatgpt" class="sr-only">ChatGPT 추천 답변</label>
+            <textarea id="recoAns-chatgpt" class="cp-small reco-ans" rows="4" placeholder="ChatGPT 답변을 여기에 붙여넣으세요."></textarea>
+            <div class="row wrap">
+              <button type="button" class="btn sm" data-reco-paste="chatgpt">📥 ChatGPT 답변 붙여넣기</button>
+              <span class="hint small" data-reco-saved></span>
+            </div>
+          </div>
+          <div class="reco-ai-box" data-reco-ai="claude">
+            <p class="field-label reco-ai-name">Claude 추천 <span class="counter" data-reco-cnt></span></p>
+            <button type="button" class="btn ai-claude block" data-reco-open="claude">📋 질문 복사하고 Claude 열기</button>
+            <label for="recoAns-claude" class="sr-only">Claude 추천 답변</label>
+            <textarea id="recoAns-claude" class="cp-small reco-ans" rows="4" placeholder="Claude 답변을 여기에 붙여넣으세요."></textarea>
+            <div class="row wrap">
+              <button type="button" class="btn sm" data-reco-paste="claude">📥 Claude 답변 붙여넣기</button>
+              <span class="hint small" data-reco-saved></span>
+            </div>
+          </div>
+          <div class="reco-ai-box" data-reco-ai="gemini">
+            <p class="field-label reco-ai-name">Gemini 추천 <span class="counter" data-reco-cnt></span></p>
+            <button type="button" class="btn ai-gemini block" data-reco-open="gemini">📋 질문 복사하고 Gemini 열기</button>
+            <label for="recoAns-gemini" class="sr-only">Gemini 추천 답변</label>
+            <textarea id="recoAns-gemini" class="cp-small reco-ans" rows="4" placeholder="Gemini 답변을 여기에 붙여넣으세요."></textarea>
+            <div class="row wrap">
+              <button type="button" class="btn sm" data-reco-paste="gemini">📥 Gemini 답변 붙여넣기</button>
+              <span class="hint small" data-reco-saved></span>
+            </div>
+          </div>
         </div>
-        <label for="recoAns" class="field-label">AI 답변 붙여넣기 (자동 저장)</label>
-        <textarea id="recoAns" class="cp-small" rows="5" placeholder="AI가 추천한 주제 목록을 붙여넣으세요."></textarea>
-        <div class="row wrap">
-          <button id="recoPaste" type="button" class="btn sm">붙여넣기</button>
-          <span id="recoSaved" class="hint small"></span>
+        <p class="hint small">AI 한 곳만 써도 돼요. 두 곳 이상 쓰면 아래에서 한 번에 비교해요.</p>
+        <div id="recoMerge" class="reco-merge hidden">
+          <p class="field-label">🔀 추천 후보 통합 비교</p>
+          <p id="recoMergeMeta" class="hint small"></p>
+          <details class="flow-opt">
+            <summary>통합 질문 보기·고치기 <span id="recoMQCount" class="counter">0자</span></summary>
+            <label for="recoMQ" class="sr-only">통합 비교 질문</label>
+            <textarea id="recoMQ" class="cp-preview" rows="8"></textarea>
+            <button id="recoMRebuild" type="button" class="btn sm">↻ 지금 후보로 통합 질문 다시 만들기</button>
+          </details>
+          <div class="row wrap rv-open reco-ai">
+            <button type="button" class="btn ai-chatgpt" data-reco-mopen="chatgpt">📋 통합 질문 복사하고 ChatGPT 열기</button>
+            <button type="button" class="btn ai-claude" data-reco-mopen="claude">📋 통합 질문 복사하고 Claude 열기</button>
+            <button type="button" class="btn ai-gemini" data-reco-mopen="gemini">📋 통합 질문 복사하고 Gemini 열기</button>
+          </div>
+          <label for="recoMAns" class="field-label">통합 결과 붙여넣기 (자동 저장)</label>
+          <textarea id="recoMAns" class="cp-small" rows="5" placeholder="AI가 고른 최종 순위 목록을 붙여넣으세요."></textarea>
+          <div class="row wrap">
+            <button id="recoMPaste" type="button" class="btn sm">📥 통합 결과 붙여넣기</button>
+            <span id="recoMSaved" class="hint small"></span>
+          </div>
         </div>
         <div id="recoPick" class="hidden">
-          <div class="card-head">
-            <p class="field-label">등록할 주제 고르기 <span id="recoPickCount" class="counter"></span></p>
-          </div>
-          <div class="row wrap">
-            <button id="recoAll" type="button" class="btn sm">전체 선택</button>
-            <button id="recoNone" type="button" class="btn sm ghost">선택 해제</button>
-          </div>
-          <div id="recoList" class="check-list bulk-list"></div>
-          <button id="recoAdd" type="button" class="btn primary block">➕ 선택한 주제 등록</button>
+          <p class="field-label">🏆 최종 추천 <span id="recoPickCount" class="counter"></span></p>
+          <p id="recoPickNote" class="hint small"></p>
+          <div id="recoList" class="check-list bulk-list" role="radiogroup" aria-label="제작할 주제 하나 고르기"></div>
+          <button id="recoStart" type="button" class="btn primary block" disabled>▶ 고른 주제로 제작 시작</button>
           <p id="recoStatus" class="status-box hidden" role="status"></p>
         </div>
       </section>
@@ -700,6 +743,12 @@
           <span>ChatGPT·Claude는 질문을 주소에 담아 자동 입력 시도 <small>(앱/브라우저에 따라 동작하지 않을 수 있음)</small></span>
         </label>
 
+        <label for="optOpenMode" class="field-label">🤖 AI 여는 방식 (모든 화면 공통)</label>
+        <select id="optOpenMode" class="text-input">
+          <option value="web">🌐 웹 새 창으로 열기 (기본)</option>
+          <option value="app">📱 설치된 앱으로 열기 (안드로이드 · 앱이 없으면 웹)</option>
+        </select>
+        <p class="hint small">휴대폰 설정에 따라 웹 주소도 AI 앱으로 열릴 수 있어요. 어느 쪽이든 질문은 먼저 복사되고, 돌아오면 하던 화면이 그대로예요.</p>
         <button id="goCompare" type="button" class="btn block">답변 붙여넣으러 가기 →</button>
       </div>
     </section>
