@@ -495,13 +495,13 @@ async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴
   {
     const c4 = await newCtx(b, { serviceWorkers: 'allow' });
     const g = await open(c4);
-    // 예전 버전(v12) 캐시가 있는 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
+    // 예전 버전(v13) 캐시가 있는 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
     await g.evaluate(() => navigator.serviceWorker.ready); await sleep(300);
-    await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); const c = await caches.open('ai-triple-studio-v12'); await c.put('old-file', new Response('x')); });
+    await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); const c = await caches.open('ai-triple-studio-v13'); await c.put('old-file', new Response('x')); });
     await g.reload(); await sleep(300);
     await g.evaluate(() => navigator.serviceWorker.ready); await sleep(800);
     const keys = await g.evaluate(() => caches.keys());
-    rec('서비스 워커 v13 설치 · 예전 v12 캐시 삭제', keys.includes('ai-triple-studio-v13') && !keys.includes('ai-triple-studio-v12'), keys.join(','));
+    rec('서비스 워커 v14 설치 · 예전 v13 캐시 삭제', keys.includes('ai-triple-studio-v14') && !keys.includes('ai-triple-studio-v13'), keys.join(','));
     await seedOld(g); await g.reload(); await sleep(400);
     await c4.setOffline(true);
     await g.reload(); await sleep(600);

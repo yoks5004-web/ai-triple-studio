@@ -1252,3 +1252,15 @@ details.card[open] > summary { margin-bottom: 8px; }
 .modal.modal-wide .modal-box { max-width: 960px; max-height: 94vh; }
 .view-text.view-wide { max-height: 68vh; font-size: 1rem; line-height: 1.7; }
 #fbDone:disabled { opacity: .55; }
+
+/* 2.1.2 주제 추천: AI별 답변 칸 */
+.reco-ai-list { display: grid; gap: 10px; margin: 8px 0; }
+.reco-ai-box { border: 1px solid var(--line, #ddd); border-left: 5px solid var(--c, #888); border-radius: 12px; padding: 10px; min-width: 0; }
+.reco-ai-box[data-reco-ai="chatgpt"] { --c: var(--chatgpt); }
+.reco-ai-box[data-reco-ai="claude"] { --c: var(--claude); }
+.reco-ai-box[data-reco-ai="gemini"] { --c: var(--gemini); }
+.reco-ai-name { color: var(--c); margin: 0 0 6px; }
+.reco-merge { border-top: 1px dashed var(--line, #ccc); margin-top: 10px; padding-top: 10px; }
+.reco-rank { font-weight: 700; margin-right: 4px; }
+@media (min-width: 700px) { .reco-ai-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.field-hint { outline: 3px solid var(--primary, #4f46e5); outline-offset: 2px; transition: outline-color .3s; }

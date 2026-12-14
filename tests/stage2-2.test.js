@@ -69,7 +69,7 @@ async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴
     rec('기존 저장 기록·작성 중 내용·채널 설정 그대로', (await raw(p, KEY_SAVED)) === JSON.stringify(oldSaved) && (await stored(p, KEY_DRAFT)).question === '작성 중 질문' && (await raw(p, KEY_CH)) === chBefore);
     await openCh(p, 'cooking-shorts');
     const s = await stat(p);
-    rec('채널 화면: 진행 상황 0 · 빈 목록 안내 · (2.1.1) 다음 주제 버튼은 주제 추천으로 안내', s.slice(0, 5).join() === '0,0,0,0,0' && s[5] === '완료율 0%' && (await p.textContent('#nextTopic')).includes('추천') && (await p.textContent('#topicEmpty')).includes('아직 주제가 없어요'), s.join('/'));
+    rec('채널 화면: 진행 상황 0 · 빈 목록 안내 · (2.1.2) 예정 주제가 없으면 다음 주제 버튼 숨김 · 맨 위 주제 추천으로 안내', s.slice(0, 5).join() === '0,0,0,0,0' && s[5] === '완료율 0%' && !(await p.isVisible('#nextTopic')) && (await p.textContent('#pgNext')).includes('추천') && (await p.textContent('#topicEmpty')).includes('아직 주제가 없어요'), s.join('/'));
     rec('기존 작업 메뉴 4가지 유지', (await p.$$('#chTasks .task-btn')).length === 4);
   }
 

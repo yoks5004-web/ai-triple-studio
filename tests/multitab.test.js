@@ -216,7 +216,7 @@ async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴
     const r = await p.evaluate(async () => {
       const a = await fetch('tests/lib.js'); const c = await fetch('README.md'); const d = await fetch('tests/package.json');
       await new Promise(res => setTimeout(res, 300));
-      const keys = (await (await caches.open('ai-triple-studio-v13')).keys()).map(x => new URL(x.url).pathname);
+      const keys = (await (await caches.open('ai-triple-studio-v14')).keys()).map(x => new URL(x.url).pathname);
       return { status: [a.status, c.status, d.status], keys, controlled: !!navigator.serviceWorker.controller };
     });
     rec('테스트 파일은 서버에서 정상 응답(서비스 워커 통과)', r.controlled && r.status.every(s => s === 200), r.status.join(','));
