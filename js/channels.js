@@ -1194,6 +1194,128 @@
     return join(blocks);
   }
 
+  // ---- 2.1.3: AI 답변 한 번 붙여넣기로 채널 설정 채우기 (기기 안에서만 읽음 · 서버·외부 API·코드 실행 없음) ----
+  //  허용한 항목만 읽고, 비었거나 '없음'이거나 형식이 틀린 값은 버림 (기존 값을 지우거나 덮어쓰지 않게)
+  var SETUP_FIELDS = [
+    { k: 'name', label: '채널 이름', type: 'text', max: 60 },
+    { k: 'desc', label: '채널 설명', type: 'text', max: 200 },
+    { k: 'topicLabel', label: '주제 입력칸 이름', type: 'text', max: 20, alias: ['주제 이름'] },
+    { k: 'highlights', label: '핵심 포인트', type: 'lines', alias: ['채널 핵심 포인트'] },
+    { k: 'age', label: '주요 시청자 연령', type: 'text', max: 100, alias: ['시청자 연령', '연령'] },
+    { k: 'gender', label: '주요 시청자 성별', type: 'select', alias: ['시청자 성별', '성별'],
+      opts: [['all', ['성별 무관', '무관', '모두', '전체', '남녀 모두']], ['female', ['여성 중심', '여성']], ['male', ['남성 중심', '남성']]] },
+    { k: 'field', label: '콘텐츠 분야', type: 'text', max: 200, alias: ['분야'] },
+    { k: 'purpose', label: '제작 목적', type: 'area', alias: ['콘텐츠 제작 목적', '목적'] },
+    { k: 'format', label: '영상 유형', type: 'format', alias: ['영상 형식'] },
+    { k: 'length', label: '영상 길이', type: 'text', max: 200, alias: ['길이'] },
+    { k: 'media', label: '이미지·영상 제작', type: 'select', alias: ['이미지 및 영상 제작 여부', '이미지 영상 제작'],
+      opts: [['both', ['이미지·영상 모두', '모두', '둘 다', '이미지와 영상 모두', '이미지·영상 모두 제작']], ['image', ['이미지만', '이미지만 제작']], ['video', ['영상만', '영상만 제작']], ['none', ['제작 안 함', '안 함', '없음 (음성·글 중심)', '음성·글 중심']]] },
+    { k: 'tone', label: '내레이션 말투', type: 'area', alias: ['말투'] },
+    { k: 'structure', label: '대본 구성', type: 'lines', alias: ['대본 구성 방식'] },
+    { k: 'subtitle', label: '자막 규칙', type: 'lines', alias: ['자막 작성 규칙'] },
+    { k: 'shooting', label: '촬영 방법', type: 'lines', alias: ['촬영'] },
+    { k: 'mustInclude', label: '필수 포함 문구', type: 'lines', alias: ['꼭 넣을 문구'] },
+    { k: 'forbidden', label: '금지 표현', type: 'lines' },
+    { k: 'lastLine', label: '마지막 줄 고정 문구', type: 'text', max: 200, alias: ['대본 마지막 줄 고정 문구', '마지막 줄'] },
+    { k: 'verify', label: '사실 검증 필수', type: 'check', alias: ['사실 검증'] },
+    { k: 'warning', label: '주의 문구', type: 'area', alias: ['채널 화면 주의 문구'] },
+    { k: 'descRule', label: '설명란 규칙', type: 'lines', alias: ['설명란 작성 규칙'] },
+    { k: 'hashtagRule', label: '해시태그 규칙', type: 'lines', alias: ['해시태그 작성 규칙'] },
+    { k: 'mode', label: '제작 방식', type: 'select', alias: ['기본 제작 모드', '제작 모드'],
+      opts: [['simple', ['간편', '간편 제작']], ['precise', ['정밀', '정밀 제작']], ['free', ['자유', '자유 진행']]] },
+    { k: 'custom', label: '기타 제작 규칙', type: 'lines', alias: ['사용자 지정 제작 규칙'] }
+  ];
+  var SETUP_LONG = 3000;
+  var SETUP_EMPTY = /^[\s(\[]*(없음|없어요|없습니다|해당\s*없음|비워\s*둠|비움|모름|미정|지정\s*안\s*함|n\/?a|none|-+|—+)[\s)\].]*$/i;
+  function setupKey(t) { return String(t || '').replace(/[\s*_`#>·•.\-()\[\]]/g, '').toLowerCase(); }
+  var SETUP_IDX = {};
+  SETUP_FIELDS.forEach(function (f) { [f.label].concat(f.alias || []).forEach(function (a) { SETUP_IDX[setupKey(a)] = f; }); });
+  function setupClean(v) { return String(v || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ''); }
+  function setupOpt(f, v) {
+    var key = setupKey(v);
+    for (var i = 0; i < f.opts.length; i++) {
+      var o = f.opts[i];
+      if (setupKey(o[0]) === key) return o[0];
+      for (var j = 0; j < o[1].length; j++) if (setupKey(o[1][j]) === key) return o[0];
+    }
+    return null;
+  }
+  // AI에게 보낼 질문: 정해진 형식으로만 답해 달라고 요청
+  function buildChSetupPrompt(info) {
+    info = info || {};
+    var name = s(info.name), idea = s(info.idea || info.desc);
+    var head = ['[요청] 유튜브 채널 제작 규칙 정리'];
+    head.push(name ? '채널 이름: ' + name : '채널 이름: (정해 주세요)');
+    if (idea) head.push('채널 소개: ' + idea);
+    var rule = ['[작성 규칙]',
+      '- 이 채널에 맞는 제작 규칙을 아래 [답변 형식] 그대로 써 줘. 항목 이름과 순서를 바꾸지 마.',
+      '- 항목마다 “항목 이름: 내용” 한 줄로 써 줘. 여러 줄이 필요한 항목은 다음 줄부터 “- 내용”으로 한 줄에 하나씩 써 줘.',
+      '- 정하기 어렵거나 필요 없는 항목은 “없음”이라고 써 줘. 지어내지 마.',
+      '- 선택 항목은 괄호 안 보기 중 하나만 그대로 써 줘.',
+      '- 다른 설명·인사말·표는 쓰지 마.'];
+    var fmt = ['[답변 형식]', '[채널 설정 시작]'];
+    SETUP_FIELDS.forEach(function (f) {
+      var hint = '';
+      if (f.type === 'select') hint = ' (' + f.opts.map(function (o) { return o[1][0]; }).join(' / ') + ')';
+      else if (f.type === 'format') hint = ' (쇼츠 / 롱폼 / 오디오 드라마 / 그 밖의 형식은 직접)';
+      else if (f.type === 'check') hint = ' (예 / 아니오)';
+      else if (f.type === 'lines') hint = ' (한 줄에 하나씩)';
+      fmt.push(f.label + ':' + hint);
+    });
+    fmt.push('[채널 설정 끝]');
+    return join([head, rule, fmt]);
+  }
+  // 붙여넣은 답변 읽기 → { fields: {키: 값}, labels: {키: 항목 이름}, invalid: [{label, value, reason}], found: 개수 }
+  function parseChSetup(text) {
+    var out = { fields: {}, labels: {}, invalid: [], found: 0 };
+    var t = setupClean(text).replace(/\r\n?/g, '\n');
+    if (!t.trim()) return out;
+    var a = t.indexOf('[채널 설정 시작]'), b = t.indexOf('[채널 설정 끝]');
+    if (a >= 0) t = t.slice(a + '[채널 설정 시작]'.length, b > a ? b : undefined);
+    var cur = null, buf = {}, unknown = 0;
+    t.split('\n').forEach(function (raw) {
+      var line = raw.replace(/^\s*```.*$/, '').replace(/\s+$/, '');
+      var m = line.match(/^\s*(?:[-*•]\s*)?(?:\*\*)?([^:：\n]{1,30}?)(?:\*\*)?\s*[:：]\s*(?:\*\*)?(.*)$/);
+      var f = m ? SETUP_IDX[setupKey(m[1].replace(/\(.*?\)/g, ''))] : null;
+      if (f) { cur = f; if (!buf[f.k]) buf[f.k] = []; if (m[2].trim()) { buf[f.k].push(m[2].trim()); if (f.type !== 'lines' && f.type !== 'area') cur = null; } return; }
+      if (cur && line.trim()) { buf[cur.k].push(line.trim()); if (cur.type !== 'lines' && cur.type !== 'area') cur = null; return; }
+      // 앱에 없는 항목 이름 → 넣지 않고 ‘넣지 않은 내용’으로 알려 줌 (설정 표시 안쪽만, 최대 10줄)
+      if (a >= 0 && m && m[2].trim() && unknown < 10) { unknown++; out.invalid.push({ label: m[1].trim().slice(0, 30), value: m[2].trim().slice(0, 80), reason: '앱에 없는 항목이라 넣지 않았어요' }); }
+    });
+    SETUP_FIELDS.forEach(function (f) {
+      if (!buf[f.k]) return;
+      var parts = buf[f.k].map(function (x) { return x.replace(/^[-*•]\s*/, '').replace(/^\*\*|\*\*$/g, '').trim(); })
+        .filter(function (x) { return x && !SETUP_EMPTY.test(x); });
+      if (!parts.length) return;
+      var v, multi = f.type === 'lines' || f.type === 'area';
+      if (multi) v = parts.join('\n').slice(0, SETUP_LONG);
+      else {
+        if (parts.length > 1 && f.type !== 'text') { out.invalid.push({ label: f.label, value: parts.join(' / '), reason: '값이 여러 개예요' }); return; }
+        v = parts.join(' ');
+      }
+      if (f.type === 'text') {
+        if (v.length > f.max) { out.invalid.push({ label: f.label, value: v.slice(0, 80), reason: f.max + '자를 넘어요' }); return; }
+      } else if (f.type === 'select') {
+        var o = setupOpt(f, v.replace(/\(.*?\)/g, ''));
+        if (!o) { out.invalid.push({ label: f.label, value: v.slice(0, 80), reason: '보기에 없는 값이에요' }); return; }
+        v = o;
+      } else if (f.type === 'check') {
+        var k = setupKey(v);
+        if (/^(예|네|필수|필요|yes|o|켜기|켬|true)/.test(k)) v = true;
+        else if (/^(아니오|아니요|아님|불필요|필요없음|no|x|끄기|끔|false)/.test(k)) v = false;
+        else { out.invalid.push({ label: f.label, value: v.slice(0, 80), reason: '예 / 아니오가 아니에요' }); return; }
+      } else if (f.type === 'format') {
+        var fk = setupKey(v), fm = { '쇼츠': 'shorts', 'shorts': 'shorts', '숏폼': 'shorts', '롱폼': 'long', '롱폼영상': 'long', 'long': 'long', '오디오드라마': 'audio', 'audio': 'audio' }[fk];
+        if (fm) { out.fields.format = fm; out.labels.format = f.label; out.found++; return; }
+        if (v.length > 40) { out.invalid.push({ label: f.label, value: v.slice(0, 80), reason: '40자를 넘어요' }); return; }
+        out.fields.format = 'other'; out.fields.formatOther = v; out.labels.format = f.label; out.labels.formatOther = '기타 영상 유형'; out.found++;
+        return;
+      }
+      out.fields[f.k] = v; out.labels[f.k] = f.label; out.found++;
+    });
+    return out;
+  }
+
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   window.ATS_CH = {
@@ -1232,6 +1354,9 @@
     parseRecoTopics: parseRecoTopics,
     parseRecoRanked: parseRecoRanked,
     buildRecoMergePrompt: buildRecoMergePrompt,
+    SETUP_FIELDS: SETUP_FIELDS.map(function (f) { return { k: f.k, label: f.label, type: f.type }; }),
+    buildChSetupPrompt: buildChSetupPrompt,
+    parseChSetup: parseChSetup,
     syllableCount: syllableCount,
     targetSeconds: targetSeconds,
     READ_CPS: READ_CPS,

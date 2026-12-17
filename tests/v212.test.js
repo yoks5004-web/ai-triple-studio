@@ -39,6 +39,12 @@ const clip = p => p.evaluate(() => navigator.clipboard.readText());
 const setClip = (p, t) => p.evaluate(v => navigator.clipboard.writeText(v), t);
 const curPid = p => p.evaluate(() => (location.hash.match(/#project\/(\w+)/) || [])[1] || '');
 const focusedTextarea = p => p.evaluate(() => { const a = document.activeElement; return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && a.type === 'text')); });
+// 2.1.3: 주제를 골라 제작을 시작하면 추천 화면은 비고 ‘이전 추천 기록’에 보관됨 → 남은 주제를 다시 고를 때는 기록을 불러옴
+async function restoreReco(g) {
+  if (await g.isVisible('#recoOpen')) { await g.click('#recoOpen'); await sleep(200); }
+  await g.$eval('#recoHist', e => { e.open = true; }); await sleep(100);
+  await g.click('#recoHistList [data-reco-hist]'); await sleep(400);
+}
 async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#modal'); i++) { await p.click('#modalActions button >> nth=-1'); await sleep(150); } }
 async function setVal(p, sel, v) { await p.$eval(sel, (e, val) => { e.value = val; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v); await sleep(120); }
 const rowT = g => g.$$eval('#recoList label', a => a.map(e => e.querySelector('.bulk-title').lastChild.textContent));
@@ -194,6 +200,7 @@ function seed(now) {
       rec('기존 주제는 그대로', hl.slice(0, 5).every(t => t.status === 'done'));
       // 같은 주제를 다시 골라 시작해도 두 번 등록하지 않음 (다른 탭이 등록한 경우 포함)
       await p.goto(BASE + '#channel/history-shorts'); await sleep(400);
+      await restoreReco(p); // 2.1.3: 제작을 시작하면 추천 화면은 비고 이전 추천 기록에 보관됨 → 불러와서 남은 주제 확인
       rec('등록한 주제는 최종 목록에서 빠짐', !(await rowT(p)).includes('예시 측우기 이야기') && (await rowT(p)).length === 10 && (await rowT(p))[9] === '예시 제미나이 후보 10');
       await p.click('#recoList label:nth-child(1) input'); await sleep(100);
       await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('ats.topics.v1')); d.byCh['history-shorts'].push({ id: 'oth1', title: '#예시  제미나이-후보 1!', memo: '', status: 'todo', prev: '', createdAt: Date.now(), updatedAt: Date.now(), doneAt: 0 }); d._rev++; localStorage.setItem('ats.topics.v1', JSON.stringify(d)); });
@@ -319,7 +326,7 @@ function seed(now) {
       const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.webmanifest'), 'utf8'));
       rec('PWA: 독립 앱 화면(standalone) · 폴드 접은·펼친 화면 회전 허용 · 시작 주소·범위 유지', m.display === 'standalone' && Array.isArray(m.display_override) && m.display_override[0] === 'standalone' && m.orientation === 'any' && m.start_url === './index.html' && m.scope === './' && m.id === './');
       const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-      rec('서비스 워커 캐시 v14 · 테스트 파일은 캐시하지 않음', /var CACHE = 'ai-triple-studio-v14';/.test(sw) && /tests\\\//.test(sw));
+      rec('서비스 워커 캐시 v15 · 테스트 파일은 캐시하지 않음', /var CACHE = 'ai-triple-studio-v15';/.test(sw) && /tests\\\//.test(sw));
       const ctx = await newCtx(b); const p = await open(ctx);
       rec('설치 안내: 브라우저마다 기록이 따로라는 안내 유지', (await p.content()).includes('브라우저마다'));
       await ctx.close();

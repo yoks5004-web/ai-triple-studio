@@ -265,11 +265,25 @@
     } catch (e) { return fallback; }
   }
   var lastWarn = 0;
+  // 2.1.3: 저장에 실패하면 화면 위에 계속 보이게 알리고, 다음 저장이 성공하면 '다시 저장됐어요'로 바꿈
+  var saveFailed = 0;
+  function saveStateShow() {
+    var box = document.getElementById('saveState'); if (!box) return;
+    if (saveFailed) {
+      box.className = 'status-box save-state error';
+      box.textContent = '⚠️ 방금 내용을 저장하지 못했어요. 지금 화면의 글은 남아 있지만 앱을 닫으면 사라질 수 있어요. 저장함에서 백업 파일을 받거나 오래된 기록을 정리한 뒤 다시 시도해 주세요.';
+    } else if (navigator.onLine === false) {
+      box.className = 'status-box save-state warn';
+      box.textContent = '📴 인터넷이 끊겼어요. 작성 내용은 이 기기에 계속 저장돼요. AI 열기와 출처 확인은 인터넷이 다시 연결된 뒤에 할 수 있어요.';
+    } else box.className = 'status-box save-state hidden';
+  }
   function saveJSON(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      if (saveFailed) { saveFailed = 0; saveStateShow(); toast('✅ 다시 저장됐어요.'); }
       return true;
     } catch (e) {
+      if (!saveFailed) { saveFailed = Date.now(); saveStateShow(); }
       if (Date.now() - lastWarn > 5000) {
         lastWarn = Date.now();
         toast('⚠️ 저장 공간이 부족하거나 저장이 차단되었습니다. 백업 후 오래된 기록을 지워 주세요.');
@@ -277,6 +291,9 @@
       return false;
     }
   }
+  window.addEventListener('offline', saveStateShow);
+  saveStateShow();
+  window.addEventListener('online', function () { saveStateShow(); if (!saveFailed) toast('🌐 인터넷이 다시 연결됐어요.'); });
 
   var toastTimer = null;
   function toast(msg) {
@@ -722,7 +739,11 @@
   AI_KEYS.forEach(function (k) {
     var node = tpl.content.firstElementChild.cloneNode(true);
     node.dataset.ai = k;
-    $('.ai-name', node).textContent = AIS[k].name + ' 답변';
+    // 2.1.3: AI 이름을 누르면 질문을 복사하고 바로 그 AI를 엶 (‘열기 ↗’ 버튼과 같은 동작)
+    var nameBtn = el('button', 'ai-name-btn', AIS[k].name + ' 답변 ↗'); nameBtn.type = 'button';
+    nameBtn.setAttribute('aria-label', AIS[k].name + ' 열기 (질문 복사)');
+    nameBtn.addEventListener('click', function () { openAI(k); });
+    $('.ai-name', node).textContent = ''; $('.ai-name', node).appendChild(nameBtn);
     var ta = $('textarea', node);
     ta.placeholder = AIS[k].name + '의 답변을 여기에 붙여넣으세요.';
     ta.setAttribute('aria-label', AIS[k].name + ' 답변');
@@ -1149,6 +1170,7 @@
     renderChannelGrid();
     renderHomeProjects();
     renderResume($('#resumeList'), $('#resumeCard'), null);
+    renderResumeTop($('#resumeTop'), null);
     // 최근 저장 3개
     var list = $('#recentList');
     list.innerHTML = '';
@@ -1223,6 +1245,30 @@
       var li = el('li'); li.appendChild(b); ul.appendChild(li); n++;
     }
     card.classList.toggle('hidden', !n);
+  }
+  // 2.1.3: 가장 최근에 하던 작업 하나를 맨 위에 크게 (제작 완료한 작업은 빼고 · 없으면 숨김)
+  function renderResumeTop(btn, chId) {
+    if (!btn) return;
+    var p = unfinishedProjects(chId)[0] || null;
+    btn.innerHTML = '';
+    btn.onclick = null;
+    if (p) {
+      var ci = projChannelInfo(p), t = projTopic(p).title;
+      btn.appendChild(el('span', 'rt-label', '▶ 하던 작업 이어서 하기'));
+      btn.appendChild(el('span', 'rt-title', (ci.emoji ? ci.emoji + ' ' : '📁 ') + (t || p.name)));
+      btn.appendChild(el('span', 'rt-meta', (chId ? '' : (ci.name || '') + ' · ') + resumeMeta(p)));
+      btn.dataset.project = p.id;
+      btn.onclick = function () { openProject(p.id); };
+    } else if (!chId && hasContent(state) && !state.project) {
+      btn.appendChild(el('span', 'rt-label', '▶ 작성하던 질문 이어서 하기'));
+      btn.appendChild(el('span', 'rt-title', state.question.trim() ? '“' + shorten(state.question, 40) + '”' : '✍️ 작성 중인 질문'));
+      btn.dataset.project = '';
+      btn.onclick = function () { showTab(AI_KEYS.some(function (k) { return (state.answers[k] || '').trim(); }) ? 'compare' : 'ask'); };
+    }
+    // 내용이 채워지면 보이는 글자를 그대로 읽도록 고정 이름표를 뗌 (비어 있을 땐 HTML 검증용 이름표 유지)
+    if (btn.onclick) { if (!btn.dataset.al) btn.dataset.al = btn.getAttribute('aria-label') || ''; btn.removeAttribute('aria-label'); }
+    else if (btn.dataset.al) btn.setAttribute('aria-label', btn.dataset.al);
+    btn.classList.toggle('hidden', !btn.onclick);
   }
   $('#recentAll').addEventListener('click', function () { showTab('saved'); });
 
@@ -1646,8 +1692,10 @@
   // 화면에 보일 설정 항목 (필수는 채널 이름 하나뿐)
   var CH_FORM = [
     { id: 'basic', title: '기본 정보', open: true, fields: [
-      { k: 'name', label: '채널 이름 (필수)', type: 'text', max: 60, ph: '예) 건강 상식 쇼츠' },
-      { k: 'desc', label: '채널 설명', type: 'text', max: 200, ph: '예) 40~60대를 위한 쉬운 건강 상식' },
+      { k: 'name', label: '채널 이름 (필수)', type: 'text', max: 60, ph: '예) 건강 상식 쇼츠', hint: '필수는 이 칸 하나예요. 이름만 쓰고 저장해도 돼요.' },
+      { k: 'desc', label: '채널 설명 (선택)', type: 'text', max: 200, ph: '예) 40~60대를 위한 쉬운 건강 상식' }
+    ] },
+    { id: 'look', title: '아이콘·색상·화면 표시', fields: [
       { k: 'emoji', label: '아이콘', type: 'emoji' },
       { k: 'color', label: '대표 색상', type: 'color' },
       { k: 'topicLabel', label: '주제 입력칸 이름', type: 'text', max: 20, ph: '예) 주제, 용어, 요리', hint: '채널 화면의 입력칸과 질문에 “이름: 내용”으로 들어가요. 비우면 ‘주제’.' },
@@ -1748,6 +1796,133 @@
   function discardChForm() {
     chForm = null;
     try { sessionStorage.removeItem(KEY_CHFORM); } catch (e) { /* 무시 */ }
+    chAiForget();
+  }
+
+  // ---- 2.1.3: AI 답변 한 번 붙여넣기로 채널 설정 채우기 ----
+  //  기기 안에서 정해진 항목만 읽음 (서버·외부 API 없음) → 바뀌는 항목 미리보기 → 고른 항목만 화면에 채움 → 💾 저장을 눌러야 저장
+  //  비었거나 '없음'·잘못된 값은 버려서 기존 값을 지우거나 덮어쓰지 않음. 기존 채널의 이미 채운 항목은 기본으로 고르지 않음
+  var KEY_CHAI = 'ats.chai.v1'; // (sessionStorage) 붙여넣은 AI 답변 (AI 앱에 다녀와도 유지)
+  var CHAI = { card: $('#chAiFill'), parsed: null };
+  function chAiKey() { return chForm ? (chForm.isNew ? 'new' : chForm.id) : ''; }
+  function chAiLoad() {
+    try { var x = JSON.parse(sessionStorage.getItem(KEY_CHAI) || 'null'); return x && x.key === chAiKey() ? x : null; } catch (e) { return null; }
+  }
+  function chAiKeep() {
+    if (!chForm) return;
+    try { sessionStorage.setItem(KEY_CHAI, JSON.stringify({ key: chAiKey(), ans: $('#chAiAns').value, idea: $('#chAiIdea').value, at: Date.now() })); } catch (e) { /* 무시 */ }
+  }
+  function chAiForget() {
+    try { sessionStorage.removeItem(KEY_CHAI); } catch (e) { /* 무시 */ }
+    CHAI.parsed = null;
+    $('#chAiAns').value = ''; $('#chAiIdea').value = '';
+    $('#chAiPreview').innerHTML = ''; $('#chAiPreview').classList.add('hidden');
+    $('#chAiStatus').className = 'status-box hidden';
+  }
+  function chAiRender() {
+    var x = chAiLoad();
+    $('#chAiAns').value = x ? x.ans || '' : '';
+    $('#chAiIdea').value = x ? x.idea || '' : '';
+    $('#chAiIdea').placeholder = chForm && chForm.data.desc ? chForm.data.desc : '예) 50~70대를 위한 쉬운 건강 상식 쇼츠';
+    CHAI.parsed = null;
+    $('#chAiPreview').innerHTML = ''; $('#chAiPreview').classList.add('hidden');
+    $('#chAiStatus').className = 'status-box hidden';
+  }
+  function chAiQuestion() {
+    var d = chForm ? chForm.data : {};
+    return CHX.buildChSetupPrompt({ name: (d.name || '').trim(), idea: $('#chAiIdea').value.trim() || (d.desc || '').trim() });
+  }
+  $('#chAiIdea').addEventListener('input', chAiKeep);
+  $('#chAiAns').addEventListener('input', function () { chAiKeep(); if (CHAI.parsed) { CHAI.parsed = null; $('#chAiPreview').classList.add('hidden'); } });
+  $$('[data-chai-open]').forEach(function (b) {
+    b.addEventListener('click', function () { if (!chForm) return; chAiKeep(); keepChFormQuiet(); openAI(b.dataset.chaiOpen, chAiQuestion(), '채널 설정 질문'); });
+  });
+  $('#chAiCopyQ').addEventListener('click', function () { if (chForm) copyOrManual(chAiQuestion(), '채널 설정 질문'); });
+  $('#chAiPaste').addEventListener('click', function () {
+    var ta = $('#chAiAns');
+    if (ta.value.trim() && !confirm('이미 붙여넣은 답변이 있어요.\n새로 붙여넣은 내용으로 바꿀까요?')) return;
+    pasteInto(ta, function () { chAiKeep(); if (ta.value.trim()) chAiPreview(); });
+  });
+  $('#chAiRead').addEventListener('click', chAiPreview);
+  function chAiShow(v, k) {
+    if (v === true) return '예 (켜기)';
+    if (v === false) return '아니오 (끄기)';
+    v = String(v || '');
+    var sel = { gender: OPT_GENDER, format: OPT_FORMAT, media: OPT_MEDIA, mode: OPT_MODE }[k];
+    if (sel) { var o = sel.find(function (x) { return x[0] === v; }); if (o && v) return o[1]; }
+    return v.trim() ? v : '(비어 있음)';
+  }
+  function chAiPreview() {
+    if (!chForm) return;
+    var text = $('#chAiAns').value;
+    var box = $('#chAiPreview');
+    box.innerHTML = '';
+    if (!text.trim()) { box.classList.add('hidden'); setStatus('#chAiStatus', 'warn', 'AI 답변을 먼저 붙여넣어 주세요.'); return; }
+    var r = CHX.parseChSetup(text), d = chForm.data, rows = [], same = 0;
+    Object.keys(r.fields).forEach(function (k) {
+      var nv = r.fields[k], cv = d[k];
+      if (k === 'verify' ? (cv === true) === nv : String(cv || '').trim() === String(nv).trim()) { same++; return; }
+      var filled = k === 'verify' ? cv === true : String(cv || '').trim() !== '';
+      rows.push({ k: k, label: r.labels[k], cur: cv, nv: nv, def: chForm.isNew ? true : !filled });
+    });
+    CHAI.parsed = { rows: rows, sig: textSig(text) };
+    if (!r.found) {
+      box.classList.add('hidden');
+      setStatus('#chAiStatus', 'error', '읽을 수 있는 항목이 없어요. AI에게 보낸 질문의 [답변 형식] 그대로 답했는지 확인해 주세요. 지금 설정은 그대로예요.');
+      return;
+    }
+    box.classList.remove('hidden');
+    box.appendChild(el('p', 'field-label', '바뀌는 항목 ' + rows.length + '개' + (same ? ' · 지금과 같은 항목 ' + same + '개' : '')));
+    if (!chForm.isNew && rows.some(function (x) { return !x.def; })) box.appendChild(el('p', 'hint small', '이미 채워 둔 항목은 기본으로 고르지 않았어요. 바꾸려면 직접 체크하세요.'));
+    var ul = el('ul', 'ai-fill-list'); ul.id = 'chAiRows';
+    rows.forEach(function (x) {
+      var li = el('li', 'ai-fill-row');
+      var lab = el('label', 'check-row');
+      var cb = el('input'); cb.type = 'checkbox'; cb.id = 'chAiRow-' + x.k; cb.dataset.k = x.k; cb.checked = x.def;
+      lab.appendChild(cb); lab.appendChild(el('span', 'ai-fill-name', x.label));
+      li.appendChild(lab);
+      li.appendChild(el('p', 'ai-fill-old', '지금: ' + chAiShow(x.cur, x.k)));
+      li.appendChild(el('p', 'ai-fill-new', '새 값: ' + chAiShow(x.nv, x.k)));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    if (r.invalid.length) {
+      var iv = el('div', 'status-box warn');
+      iv.appendChild(el('p', null, '읽지 않은 항목 ' + r.invalid.length + '개 (지금 값 그대로 둬요)'));
+      var il = el('ul', 'ai-fill-bad');
+      r.invalid.forEach(function (x) { il.appendChild(el('li', null, x.label + ': ' + x.value + ' → ' + x.reason)); });
+      iv.appendChild(il); box.appendChild(iv);
+    }
+    var row = el('div', 'row wrap');
+    var ap = makeBtn('✅ 고른 항목 채우기', 'btn primary', chAiApply); ap.id = 'chAiApply'; ap.disabled = !rows.length;
+    row.appendChild(ap);
+    var cn = makeBtn('닫기', 'btn ghost', function () { box.classList.add('hidden'); CHAI.parsed = null; }); cn.id = 'chAiCancel';
+    row.appendChild(cn);
+    box.appendChild(row);
+    setStatus('#chAiStatus', 'ok', rows.length ? '아래에서 확인하고 ‘✅ 고른 항목 채우기’를 누르세요. 아직 저장 전이에요.' : '바뀌는 항목이 없어요. 지금 설정과 같아요.');
+  }
+  function chAiApply() {
+    if (!chForm || !CHAI.parsed) return;
+    if (CHAI.parsed.sig !== textSig($('#chAiAns').value)) { chAiPreview(); toast('답변이 바뀌어 미리보기를 다시 만들었어요.'); return; }
+    var picked = CHAI.parsed.rows.filter(function (x) { var cb = $('#chAiRow-' + x.k); return cb && cb.checked; });
+    if (!picked.length) { toast('채울 항목을 하나 이상 골라 주세요.'); return; }
+    var opened = {};
+    picked.forEach(function (x) {
+      chForm.data[x.k] = x.nv;
+      CH_FORM.forEach(function (sec) { if (sec.fields.some(function (f) { return f.k === x.k; })) opened[sec.id] = true; });
+    });
+    Object.keys(opened).forEach(function (id) { chForm.open[id] = true; });
+    keepChForm();
+    var ans = $('#chAiAns').value, idea = $('#chAiIdea').value;
+    renderChForm();
+    $('#chAiAns').value = ans; $('#chAiIdea').value = idea; chAiKeep();
+    setStatus('#chEditNotice', 'warn', '🤖 ' + picked.length + '개 항목을 채웠어요. 아직 저장 전이에요. 확인한 뒤 💾 저장을 눌러 주세요.');
+    showField($('#chEditSave2'));
+  }
+  // AI 앱으로 넘어가기 전에 작성 중인 설정을 남김 (고친 것이 있을 때만)
+  function keepChFormQuiet() {
+    if (!chForm || !chForm.dirty) return;
+    try { sessionStorage.setItem(KEY_CHFORM, JSON.stringify({ id: chForm.id, isNew: chForm.isNew, baseUpdated: chForm.baseUpdated, data: chForm.data, at: Date.now() })); } catch (e) { /* 무시 */ }
   }
   function keepChForm() {
     if (!chForm) return;
@@ -1807,7 +1982,9 @@
       sec.fields.forEach(function (f) { body.appendChild(buildField(f, d)); });
       wrap.appendChild(btn); wrap.appendChild(body);
       box.appendChild(wrap);
+      if (sec.id === 'basic') box.appendChild(CHAI.card);
     });
+    chAiRender();
     // 관리 버튼 (기존 채널만)
     var mg = $('#chEditManage');
     mg.classList.toggle('hidden', chForm.isNew || !c);
@@ -2058,7 +2235,8 @@
     data.review = { list: RV.data.list };
     finSave(); SV.reload();
     data.scripts = { list: SV.data.list };
-    data.reco = { byCh: readReco().byCh }; // 주제 추천 질문·답변 (채널별)
+    var rdx = readReco();
+    data.reco = { byCh: rdx.byCh, hist: recoHistMap(rdx) }; // 주제 추천 질문·답변 (채널별) · 2.1.3 이전 추천 기록
     downloadJSON(data, 'ai-studio-backup-' + stamp() + '.json');
     var tpN = Object.keys(tpStore.byCh).reduce(function (n, k) { return n + tpStore.byCh[k].length; }, 0);
     var msg = '⬇️ 백업 파일을 내려받았습니다. (기록 ' + saved.length + '개 · 채널 ' + chStore.list.length + '개 · 주제 ' + tpN + '개 · 프로젝트 ' + PJ.data.list.length + '개 · 내 프롬프트 ' + PR.data.list.length + '개 · 종합·검증·출처 ' + RV.data.list.length + '개 · 최종 대본 이전 버전 ' + SV.data.list.length + '개 · 내 파일 > 다운로드)';
@@ -2161,7 +2339,7 @@
 
   // 백업 파일 해석: 1.0(기록만), 2.0 1단계(기록+채널 정보), 2-1단계(기록+채널 설정), 채널 백업
   function parseBackup(data) {
-    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '', topics = null, projects = [], prompts = [], review = [], scripts = [], reco = {};
+    var items = null, chs = [], removed = {}, kind = 'v1', exportedAt = '', topics = null, projects = [], prompts = [], review = [], scripts = [], reco = {}, recoHist = {};
     if (Array.isArray(data)) items = data;
     else if (data && typeof data === 'object') {
       if (Array.isArray(data.items)) items = data.items;
@@ -2177,6 +2355,7 @@
       if (data.review && typeof data.review === 'object') review = (normListStore(data.review, normReview) || { list: [] }).list;
       if (data.scripts && typeof data.scripts === 'object') scripts = (normListStore(data.scripts, normVersion) || { list: [] }).list;
       if (data.reco && typeof data.reco === 'object' && data.reco.byCh && typeof data.reco.byCh === 'object') reco = normRecoMap(data.reco.byCh);
+      if (data.reco && typeof data.reco === 'object' && data.reco.hist) recoHist = recoHistMap(data.reco);
     }
     if (topics && !Object.keys(topics.byCh).length) topics = null;
     if (!items && !chs.length && !topics && !projects.length && !prompts.length && !review.length && !scripts.length && !Object.keys(reco).length) return null;
@@ -2201,7 +2380,7 @@
     var seen = {};
     chs.forEach(function (c) { var n = normChannel(c); if (n && !seen[n.id]) { seen[n.id] = true; cleanChs.push(n); } });
     var cleanRemoved = normStore({ list: [], removed: removed }).removed;
-    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items, topics: topics ? topics.byCh : {}, projects: projects, prompts: prompts, review: review, scripts: scripts, reco: reco };
+    return { kind: kind, exportedAt: exportedAt, items: cleanItems, channels: cleanChs, removed: cleanRemoved, hadItems: !!items, topics: topics ? topics.byCh : {}, projects: projects, prompts: prompts, review: review, scripts: scripts, reco: reco, recoHist: recoHist };
   }
   // 백업 속 주제 추천 기록 정리: 채널 ID가 안전하고 질문이나 답변이 있는 것만
   function normRecoMap(byCh) {
@@ -2385,18 +2564,23 @@
       body.push(vs);
     }
     var hasRc = plan.newReco.length, rcTotal = Object.keys(parsed.reco || {}).length;
-    if (rcTotal) {
+    // 2.1.3: 이전 추천 기록 (지금 없는 기록만)
+    var curRh = recoHistMap(readReco()), newRh = 0;
+    Object.keys(parsed.recoHist || {}).forEach(function (ch) { parsed.recoHist[ch].forEach(function (x) { if (!(curRh[ch] || []).some(function (k) { return k.id === x.id; })) newRh++; }); });
+    if (rcTotal || newRh) {
       var rcs = el('div', 'modal-sec');
       rcs.appendChild(el('h3', null, '💡 주제 추천 질문·답변 ' + rcTotal + '개 채널'));
       rcs.appendChild(infoList([
         '새로 불러올 채널: ' + plan.newReco.length + '개',
         plan.sameReco ? '이미 같은 내용: ' + plan.sameReco + '개 (건너뜀)' : '',
-        plan.keepReco ? '지금 추천 기록이 따로 있는 채널: ' + plan.keepReco + '개 (지금 것 유지, 건너뜀)' : ''
+        plan.keepReco ? '지금 추천 기록이 따로 있는 채널: ' + plan.keepReco + '개 (지금 것 유지, 건너뜀)' : '',
+        newRh ? '새 이전 추천 기록: ' + newRh + '개' : ''
       ]));
       if (hasRc) rcs.appendChild(check('impReco', '주제 추천 질문·답변 불러오기', true));
+      if (newRh) rcs.appendChild(check('impRecoHist', '이전 추천 기록 불러오기', true));
       body.push(rcs);
     }
-    if (!hasItems && !hasChs && !hasTopics && !hasPj && !hasPr && !hasRv && !hasSv && !hasRc) {
+    if (!hasItems && !hasChs && !hasTopics && !hasPj && !hasPr && !hasRv && !hasSv && !hasRc && !newRh) {
       var none = '새로 불러올 기록이 없습니다. (이미 모두 있음)';
       toast(none);
       setStatus(statusTarget(), 'info', 'ℹ️ ' + none + ' 바뀐 것은 없어요.');
@@ -2423,6 +2607,7 @@
             review: opts.impReview ? opts.impReview.checked : false,
             scripts: opts.impScripts ? opts.impScripts.checked : false,
             reco: opts.impReco ? opts.impReco.checked : false,
+            recoHist: opts.impRecoHist ? opts.impRecoHist.checked : false,
             skipChIds: plan.newChs.filter(function (c) { return !(opts['impCh-' + c.id] && opts['impCh-' + c.id].checked); }).map(function (c) { return c.id; })
           };
           setTimeout(function () { applyImport(parsed, choice); }, 0);
@@ -2515,7 +2700,7 @@
       }
     }
     var pjOk = true;
-    if (savedOk && chOk && tpOk && (addPj.length || addPr.length || addRv.length || addSv.length || addRc.length)) {
+    if (savedOk && chOk && tpOk && (addPj.length || addPr.length || addRv.length || addSv.length || addRc.length || choice.recoHist)) {
       if (addPj.length) pjOk = PJ.mutate(function (st) { addPj.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (pjOk && addPr.length) pjOk = PR.mutate(function (st) { addPr.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (pjOk && addRv.length) pjOk = RV.mutate(function (st) { addRv.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
@@ -2524,6 +2709,18 @@
         addRc.forEach(function (x) { var cur = rd.byCh[x.ch]; if (cur && recoHas(normRecoRec(cur))) return; rd.byCh[x.ch] = JSON.parse(JSON.stringify(x.r)); rd.byCh[x.ch].open = false; rcAdded++; });
         rd.v = 1;
         if (rcAdded) pjOk = saveJSON(KEY_RECO, rd);
+      }
+      if (pjOk && choice.recoHist) {
+        // 2.1.3: 이전 추천 기록은 없는 기록만 더함 (같은 기록은 건너뜀 · 지금 기록은 지우지 않음)
+        var hsrc = parsed.recoHist || {}, rdh = readReco(), hcur = recoHistMap(rdh), hAdded = 0;
+        Object.keys(hsrc).forEach(function (ch) {
+          if (skipCh[ch]) return;
+          var have = hcur[ch] || [];
+          hsrc[ch].forEach(function (x) { if (!have.some(function (k) { return k.id === x.id; })) { have.push(JSON.parse(JSON.stringify(x))); hAdded++; } });
+          have.sort(function (a, b) { return b.at - a.at; });
+          if (have.length) hcur[ch] = have.slice(0, RECO_HIST_MAX);
+        });
+        if (hAdded) { rdh.hist = hcur; rdh.v = 1; pjOk = saveJSON(KEY_RECO, rdh); }
       }
       if (pjOk && addSv.length) pjOk = SV.mutate(function (st) { addSv.forEach(function (x) { if (!st.list.some(function (k) { return k.id === x.id; })) st.list.push(JSON.parse(JSON.stringify(x))); }); });
       if (!pjOk) {
@@ -2801,6 +2998,7 @@
     $('#nextTopic').classList.toggle('hidden', !nx);
     $('#nextTopic').disabled = !nx;
     renderResume($('#chResumeList'), $('#chResume'), ch);
+    renderResumeTop($('#chResumeTop'), ch);
 
     // 지금 만드는 주제
     var box = $('#curTopic');
@@ -3028,6 +3226,23 @@
     });
     afterTopicChange();
     return ok ? added : null;
+  }
+  // 2.1.3: 같은 제목(띄어쓰기·문장부호 무시)이 없을 때만 '제작 예정'으로 하나 등록. 저장된 최신 목록을 다시 읽어 그 안에서 확인
+  //  → { added: 새 주제 } 또는 { exist: 이미 있던 주제 } 또는 {} (저장 실패)
+  function addTopicOnce(ch, title) {
+    var added = null, exist = null;
+    var ok = mutateTopics(function (st) {
+      if (!st.byCh[ch]) st.byCh[ch] = [];
+      exist = st.byCh[ch].find(function (x) { return normTitle(x.title) === normTitle(title); }) || null;
+      if (exist) return false;
+      var now = Date.now();
+      added = { id: newTopicId(), title: title, memo: '', status: 'todo', prev: '', createdAt: now, updatedAt: now, doneAt: 0 };
+      st.byCh[ch].push(added);
+    });
+    if (exist) { var fr = readTopicStore(false); if (fr) tpStore = fr; }
+    afterTopicChange();
+    if (exist) return { exist: findTopic(ch, exist.id) || exist };
+    return ok && added ? { added: added } : {};
   }
   function addOne() {
     var ch = currentChannel;
@@ -3264,6 +3479,7 @@
   var recoTimer = {};
   function renderReco(c) {
     c = c || findCh(currentChannel); if (!c) return;
+    renderRecoHist(c);
     var r = recoOf(c.id), card = $('#recoCard');
     var show = r.open || recoHas(r) && !!(r.mans.trim() || filledAis(r).length);
     card.classList.toggle('hidden', !show);
@@ -3352,6 +3568,11 @@
     if (!setReco(c.id, { answers: a, aat: aa, at: now, open: true })) { toast('⚠️ 저장 공간이 부족해 추천 답변을 저장하지 못했어요. 화면의 내용은 그대로예요.'); return; }
     renderReco(c);
   }
+  // 2.1.3: 앱을 닫거나 AI 앱으로 넘어갈 때, 저장 대기 중인 추천 답변을 바로 저장
+  function flushReco() {
+    RECO_AIS.forEach(function (k) { if (recoTimer[k]) saveRecoAns(k); });
+    if (recoTimer.m) saveRecoMerge();
+  }
   // force: ‘붙여넣기’ 버튼으로 다시 받은 결과 (내용이 같아도 새로 받은 통합 결과로 봄)
   function saveRecoMerge(force) {
     clearTimeout(recoTimer.m); recoTimer.m = 0;
@@ -3379,6 +3600,9 @@
     var q = recoQuestion(c);
     $('#recoQ').value = q; setReco(c.id, { q: q, qAuto: q, qSig: recoSig(c) });
     renderReco(c); toast('↻ 지금 주제 목록으로 질문을 다시 만들었어요.');
+  });
+  $$('[data-reco-name]').forEach(function (b) {
+    b.addEventListener('click', function () { var o = $('[data-reco-open="' + b.dataset.recoName + '"]'); if (o) o.click(); });
   });
   $$('[data-reco-open]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -3461,10 +3685,79 @@
     }
     if (!ok || !added) { setStatus('#recoStatus', 'error', '⚠️ 저장하지 못했어요. 지금 주제 목록은 그대로예요.'); return; }
     setReco(c.id, { pick: '' });
+    var recoSig0 = JSON.stringify(readReco().byCh[c.id] || null);
     toast('➕ ‘' + added.title + '’을 등록하고 제작을 시작해요.');
     afterTopicChange();
     startProduction(c.id, added.id);
+    recoAfterStart(c, added, recoSig0);
   });
+  // 2.1.3: 주제를 골라 제작을 시작한 뒤, 그 채널의 추천 작업만 비움 (다른 채널 추천·주제·프로젝트·대본은 그대로)
+  //  · 저장된 주제 목록과 프로젝트를 다시 읽어 둘 다 저장된 것을 확인한 뒤에만 비움
+  //  · 비우기 전 추천 질문·답변은 ‘이전 추천 기록’에 보관 (다시 불러올 수 있음)
+  //  · 그사이 다른 탭이 이 채널 추천을 바꿨거나 저장에 실패하면 비우지 않음
+  var RECO_HIST_MAX = 10;
+  function recoAfterStart(c, added, sig0) {
+    var tps = readTopicStore(false);
+    var tOk = !!(tps && (tps.byCh[c.id] || []).some(function (t) { return t.id === added.id; }));
+    var pj = loadJSON(KEY_PROJECTS, null);
+    var pOk = !!(pj && Array.isArray(pj.list) && pj.list.some(function (x) { return x && x.topicId === added.id && x.channel === c.id; }));
+    if (!tOk || !pOk) return false;
+    var d = readReco(), cur = d.byCh[c.id];
+    if (!cur || JSON.stringify(cur) !== sig0) return false; // 다른 탭이 바꿈 → 그대로 둠
+    var rec = normRecoRec(cur);
+    if (!recoHas(rec)) return false;
+    rec.open = false; rec.pick = '';
+    var hist = recoHistMap(d);
+    hist[c.id] = [{ id: 'rh' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), title: added.title, r: rec }].concat(hist[c.id] || []).slice(0, RECO_HIST_MAX);
+    d.hist = hist; delete d.byCh[c.id]; d.v = 1;
+    if (!saveJSON(KEY_RECO, d)) return false;
+    setTimeout(function () { toast('💡 추천 목록은 비우고 ‘이전 추천 기록’에 보관했어요.'); }, 2300);
+    return true;
+  }
+  function recoHistMap(d) {
+    var h = d && d.hist && typeof d.hist === 'object' && !Array.isArray(d.hist) ? d.hist : {}, out = {};
+    Object.keys(h).forEach(function (ch) {
+      if (!SAFE_ID.test(ch) || !Array.isArray(h[ch])) return;
+      var list = h[ch].filter(function (x) { return x && typeof x === 'object' && typeof x.id === 'string' && x.r && typeof x.r === 'object'; })
+        .map(function (x) { return { id: x.id.slice(0, 40), at: toTime(x.at), title: str(x.title).slice(0, TOPIC_MAX), r: normRecoRec(x.r) }; })
+        .filter(function (x) { return recoHas(x.r); });
+      if (list.length) out[ch] = list.slice(0, RECO_HIST_MAX);
+    });
+    return out;
+  }
+  function renderRecoHist(c) {
+    var list = recoHistMap(readReco())[c.id] || [];
+    var box = $('#recoHist'), ul = $('#recoHistList');
+    box.classList.toggle('hidden', !list.length);
+    $('#recoHistCount').textContent = list.length ? list.length + '개' : '';
+    ul.innerHTML = '';
+    list.forEach(function (h) {
+      var li = el('li', 'reco-hist-item');
+      var n = filledAis(h.r).length;
+      li.appendChild(el('span', 'r-title', '🎯 ‘' + (h.title || '(주제 없음)') + '’ 고르기 전 추천'));
+      li.appendChild(el('span', 'r-meta', [formatDate(h.at), 'AI 답변 ' + n + '개', h.r.mans.trim() ? '통합 결과 있음' : ''].filter(Boolean).join(' · ')));
+      var b = makeBtn('↩️ 다시 불러오기', 'btn sm', function () { restoreRecoHist(c, h.id); });
+      b.dataset.recoHist = h.id;
+      li.appendChild(b);
+      ul.appendChild(li);
+    });
+  }
+  function restoreRecoHist(c, hid) {
+    flushReco();
+    var d = readReco(), hist = recoHistMap(d), list = hist[c.id] || [];
+    var h = list.find(function (x) { return x.id === hid; });
+    if (!h) { renderReco(c); return; }
+    var cur = normRecoRec(d.byCh[c.id]);
+    if (recoHas(cur) && !confirm('지금 추천 화면에 쓴 내용이 있어요.\n지금 내용은 ‘이전 추천 기록’에 보관하고, 고른 기록을 불러올까요?')) return;
+    list = list.filter(function (x) { return x.id !== hid; });
+    if (recoHas(cur)) { cur.open = false; cur.pick = ''; list.unshift({ id: 'rh' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), title: '', r: cur }); }
+    if (list.length) hist[c.id] = list.slice(0, RECO_HIST_MAX); else delete hist[c.id];
+    var r = JSON.parse(JSON.stringify(h.r)); r.open = true; r.pick = '';
+    d.byCh[c.id] = r; d.hist = hist; d.v = 1;
+    if (!saveJSON(KEY_RECO, d)) { toast('⚠️ 저장하지 못했어요. 추천 기록은 그대로예요.'); return; }
+    toast('↩️ 이전 추천을 다시 불러왔어요. 이미 등록한 주제는 목록에서 빠져요.');
+    renderReco(c);
+  }
 
   // ---- 수정 · 상태 · 메모 · 삭제 ----
   function editTopic(ch, id) {
@@ -5667,21 +5960,24 @@
     $('.fg-next', g).textContent = next ? '다음 할 일: ' + next : '';
   }
   // AI 이름을 누르면 바로 그 AI로 (작업은 먼저 저장)
-  function aiNameLink(k, cls) {
+  //  2.1.3: 이 단계 질문이 있으면 질문을 복사하고 엶 (‘질문 복사하고 열기’ 버튼과 같은 동작). 질문이 없으면 그냥 엶
+  function aiNameLink(k, cls, ask) {
     var a = el('a', cls || 'aw-name', AIS[k].name + ' ↗');
     a.href = AIS[k].url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    a.setAttribute('aria-label', AIS[k].name + ' 열기 (새 창)');
+    a.setAttribute('aria-label', AIS[k].name + (ask ? ' 열기 (질문 복사)' : ' 열기 (새 창)'));
     a.addEventListener('click', function (ev) {
       flushFlow(); saveUi();
+      var q = ask ? ask.text() : '';
+      if (q && q.trim()) { ev.preventDefault(); if (placeholderOk(q)) openAI(k, q, ask.what); return; }
       // 여는 방식을 ‘앱으로 열기’로 고른 안드로이드: 다른 AI 버튼과 같은 방식으로 앱 열기
       if (prefs.openMode === 'app' && IS_ANDROID && AIS[k].pkg) { ev.preventDefault(); location.href = appIntentUrl(AIS[k], AIS[k].url); }
     });
     return a;
   }
-  function aiCardBase(k, role) {
+  function aiCardBase(k, role, ask) {
     var card = el('section', 'ai-work'); card.dataset.ai = k;
     var head = el('div', 'aw-head');
-    head.appendChild(aiNameLink(k));
+    head.appendChild(aiNameLink(k, null, ask));
     if (role) head.appendChild(el('span', 'aw-role', role));
     card.appendChild(head);
     return card;
@@ -5843,7 +6139,8 @@
     var main = projRoleAI(p, st.role);
     var order = st.ais === 'all' ? FLOW_AI.slice() : [main].concat(FLOW_AI.filter(function (k) { return k !== main; }));
     order.forEach(function (k, i) {
-      var card = aiCardBase(k, st.ais === 'all' ? (i + 1) + '번째 답변' : (k === main ? '‘' + CHX.ROLE_NAME[st.role] + '’ 담당' : '추가 답변 (선택)'));
+      var card = aiCardBase(k, st.ais === 'all' ? (i + 1) + '번째 답변' : (k === main ? '‘' + CHX.ROLE_NAME[st.role] + '’ 담당' : '추가 답변 (선택)'),
+        { text: function () { return state.question; }, what: stageLabel(st) + ' 질문' });
       card.id = 'flCard-' + k;
       card.appendChild(makeBtn('📋 질문 복사하고 ' + AIS[k].name + ' 열기 ↗', 'btn primary aw-open', function () {
         var q = state.question;
@@ -5919,10 +6216,18 @@
   function pickTopic(p, title) {
     title = (title || '').replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX);
     if (!title) { toast('주제를 적거나 목록에서 고르세요.'); showField($('#flTopicIn')); return; }
+    // 2.1.3: 비교 직전에 저장된 최신 주제 목록·프로젝트를 다시 읽음 (다른 탭에서 더한 주제 포함)
+    flushFlow();
+    var frTp = readTopicStore(false); if (frTp) tpStore = frTp;
+    PJ.reload(); p = findProject(p.id) || p;
     var same = topicsOf(p.channel).filter(function (t) { return normTitle(t.title) === normTitle(title); });
     // 같은 채널에 같은 주제가 있으면 새로 등록하지 않고 그 주제를 씀 (중복 등록 방지)
     var picked = same.find(function (t) { return t.id === p.topicId; }) || same.find(isOpenTopic) || same[0] || null;
     var groups = topicGroups(p.channel, p.dupOther), rows = [];
+    // 저장된 프로젝트에만 있는 주제도 비교 (지금 프로젝트는 빼고)
+    var pjOnly = regTopics(p.channel).filter(function (t) { return t.pid && t.pid !== p.id; });
+    if (pjOnly.length) groups = groups.concat([{ name: groups[0].name + ' · 저장된 프로젝트', items: pjOnly }]);
+    var pjSame = !same.length ? pjOnly.find(function (t) { return normTitle(t.title) === normTitle(title); }) || null : null;
     groups.forEach(function (g) {
       g.items.forEach(function (t) {
         if (t.id === p.topicId) return; // 지금 만드는 주제는 비교하지 않음
@@ -5935,7 +6240,13 @@
     var box = $('#flDup'); box.innerHTML = ''; box.classList.remove('hidden');
     function link() {
       var t = picked;
-      if (!t) { var add = addTopics(p.channel, [title], 'todo'); if (!add) { toast('주제를 저장하지 못했어요.'); return; } t = add[0]; }
+      if (!t) {
+        // 등록 직전에 한 번 더: 그사이 다른 탭이 같은 제목을 넣었으면 새로 등록하지 않고 그 주제를 씀
+        var once = addTopicOnce(p.channel, title);
+        if (once.exist) { t = once.exist; picked = t; }
+        else if (once.added) t = once.added;
+        else { toast('주제를 저장하지 못했어요. 지금 주제 목록은 그대로예요.'); return; }
+      }
       var pp = findProject(p.id) || p;
       var autoName = pp.name === autoProjectName(projChannelInfo(pp).ch || { name: pp.channelName }, pp.topicTitle) || /프로젝트 \d\d-\d\d$/.test(pp.name) || !pp.topicTitle;
       setProj(p.id, function (x) { x.topicId = t.id; x.topicTitle = t.title; if (autoName) x.name = autoProjectName(projChannelInfo(x).ch || { name: x.channelName }, t.title); x.updatedAt = Date.now(); });
@@ -5946,12 +6257,21 @@
       if (list[i + 1]) goStage(pp2, list[i + 1].id, msg + ' → ' + stageLabel(list[i + 1]));
       else { toast(msg); renderProject(); }
     }
+    if (pjSame) {
+      // 같은 제목의 주제가 다른 저장된 프로젝트에만 있음 → 새로 등록하지 않음 (그 프로젝트를 열거나 다른 주제를 고름)
+      box.appendChild(el('p', 'status-box warn', '⚠️ 같은 제목의 주제로 저장된 프로젝트가 있어요: ‘' + pjSame.title + '’. 같은 주제는 다시 등록하지 않아요.'));
+      var prow = el('div', 'row wrap');
+      var po = makeBtn('저장된 프로젝트 열기', 'btn primary', function () { openProject(pjSame.pid); }); po.id = 'flDupOpen'; prow.appendChild(po);
+      prow.appendChild(makeBtn('다시 고르기', 'btn ghost', function () { box.classList.add('hidden'); showField($('#flTopicIn')); }));
+      box.appendChild(prow);
+      return;
+    }
     if (!rows.length) { link(); return; }
     box.appendChild(el('p', 'field-label', '📏 앱의 제목 비교 결과 (글자만 비교 · 뜻은 판단하지 않아요)'));
     var ul = el('ul', 'dup-list');
     rows.slice(0, 8).forEach(function (r) {
       var li = el('li', r.sim === 1 ? 'same' : 'similar');
-      li.appendChild(el('span', 'dup-old', '기존: ‘' + r.t.title + '’ · ' + ST_LABEL[r.t.status] + (r.ch ? ' · ' + r.ch : '')));
+      li.appendChild(el('span', 'dup-old', '기존: ‘' + r.t.title + '’ · ' + dupLabel(r.t) + (r.ch ? ' · ' + r.ch : '')));
       li.appendChild(el('span', 'dup-new', '새 주제: ‘' + title + '’'));
       li.appendChild(el('span', 'dup-sim', r.sim === 1 ? '같은 제목 (띄어쓰기·문장부호만 다름)' : '비슷한 제목 (글자 유사도 ' + Math.round(r.sim * 100) + '%)'));
       ul.appendChild(li);
@@ -6580,10 +6900,10 @@
   // 앱 전환(AI 앱 갔다가 돌아오기) 직전: 이 탭에서 고친 내용만 즉시 저장
   // 다시 보일 때: 그사이 다른 탭이 저장한 내용이 있는지 확인
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') { flushFlow(); finSave(); saveUi(); }
+    if (document.visibilityState === 'hidden') { flushFlow(); finSave(); flushReco(); saveUi(); }
     else syncDraftFromStorage();
   });
-  window.addEventListener('pagehide', function () { flushFlow(); finSave(); saveUi(); });
+  window.addEventListener('pagehide', function () { flushFlow(); finSave(); flushReco(); saveUi(); });
   window.addEventListener('blur', function () { flushFlow(); saveUi(); });
   window.addEventListener('scroll', function () { if (uiReady) saveUiSoon(); }, { passive: true });
 

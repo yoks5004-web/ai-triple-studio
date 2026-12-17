@@ -38,6 +38,12 @@ const proj = async (p, id) => (await projects(p)).find(x => x.id === id);
 const topics = async (p, ch) => ((await stored(p, KEY_TP)) || { byCh: {} }).byCh[ch] || [];
 const clip = p => p.evaluate(() => navigator.clipboard.readText());
 const curPid = p => p.evaluate(() => (location.hash.match(/#project\/(\w+)/) || [])[1] || '');
+// 2.1.3: 주제를 골라 제작을 시작하면 추천 화면은 비고 ‘이전 추천 기록’에 보관됨 → 남은 주제를 다시 고를 때는 기록을 불러옴
+async function restoreReco(g) {
+  if (await g.isVisible('#recoOpen')) { await g.click('#recoOpen'); await sleep(200); }
+  await g.$eval('#recoHist', e => { e.open = true; }); await sleep(100);
+  await g.click('#recoHistList [data-reco-hist]'); await sleep(400);
+}
 async function closeModal(p) { for (let i = 0; i < 3 && await p.isVisible('#modal'); i++) { await p.click('#modalActions button >> nth=-1'); await sleep(150); } }
 async function setVal(p, sel, v) { await p.$eval(sel, (e, val) => { e.value = val; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v); await sleep(120); }
 async function toFinal(p) { await p.click('#flowStages [data-stage="final"]'); await sleep(500); }
@@ -148,6 +154,7 @@ function seedTopics(now) {
     rec('고르지 않은 주제는 등록하지 않음', !st.some(t => ['겨울철 보일러 동파 막는 법', '휴대폰 글씨 크게 하는 법', '무릎 덜 아픈 계단 오르기'].includes(t.title)));
     rec('기존 주제는 지우거나 바꾸지 않음', SENIOR.every((t, i) => st[i].title === t && st[i].status === 'done'));
     await p.goto(BASE + '#channel/senior-tips'); await sleep(400);
+    await restoreReco(p);
     rec('등록한 주제는 다시 열어도 최종 목록에서 빠짐 (다시 고를 수 없음)', !(await rowT(p)).includes('예시 추천 시작 주제') && (await rowT(p)).length === 3);
     // 다음 주제 제작 검사용으로 주제 3개를 직접 추가 (주제 직접 추가 기능)
     for (const t of ['겨울철 보일러 동파 막는 법', '휴대폰 글씨 크게 하는 법', '무릎 덜 아픈 계단 오르기']) {
@@ -355,6 +362,8 @@ function seedTopics(now) {
       rec('다른 탭 화면에도 등록 결과 반영 (최종 목록에서 빠짐)', !(await t2.textContent('#recoList')).includes('예시 복리 계산법') && (await t2.textContent('#recoList')).includes('예시 연말정산'));
       rec('여러 탭 페이지 오류 없음', t2.errs.length === 0, t2.errs.join('|'));
       await t2.close();
+      await p.goto(BASE + '#channel/salary-lab'); await sleep(400);
+      await restoreReco(p);
     }
 
     // ===== 7-2. 저장된 프로젝트에만 있는 주제도 같은 제목 다시 등록 막기 =====
@@ -434,18 +443,18 @@ function seedTopics(now) {
       await c2.close(); await c4.close();
     }
 
-    // ===== 9. 서비스 워커 v13 → v14 업데이트 후 데이터 보존 =====
+    // ===== 9. 서비스 워커 v14 → v15 업데이트 후 데이터 보존 =====
     {
       const c5 = await newCtx(b, { serviceWorkers: 'allow' }); const g = await open(c5);
-      // 예전 버전(v13) 캐시가 남은 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
+      // 예전 버전(v14) 캐시가 남은 상태에서 새 서비스 워커가 설치·활성화되는 상황을 재현
       await g.evaluate(() => navigator.serviceWorker.ready); await sleep(300);
-      await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); const c = await caches.open('ai-triple-studio-v13'); await c.put('old-file', new Response('x')); });
+      await g.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); const c = await caches.open('ai-triple-studio-v14'); await c.put('old-file', new Response('x')); });
       await g.evaluate(({ tp }) => { localStorage.setItem('ats.topics.v1', JSON.stringify(tp)); }, { tp: seedTopics(Date.now()) });
       const t0 = await raw(g, KEY_TP), c0 = await raw(g, KEY_CH);
       await g.reload(); await sleep(300);
       await g.evaluate(() => navigator.serviceWorker.ready); await sleep(800);
       const keys = await g.evaluate(async () => caches.keys());
-      rec('서비스 워커 v14 설치 · 예전 v13 캐시 삭제', keys.includes('ai-triple-studio-v14') && !keys.includes('ai-triple-studio-v13'), keys.join(','));
+      rec('서비스 워커 v15 설치 · 예전 v14 캐시 삭제', keys.includes('ai-triple-studio-v15') && !keys.includes('ai-triple-studio-v14'), keys.join(','));
       rec('업데이트 후 주제·채널 데이터 그대로', (await raw(g, KEY_TP)) === t0 && (await raw(g, KEY_CH)) === c0);
       await c5.close();
     }
