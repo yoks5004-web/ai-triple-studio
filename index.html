@@ -39,6 +39,9 @@
       </div>
     </div>
 
+    <!-- 2.1.3: 저장 실패·인터넷 끊김일 때만 보이는 안내 (정상일 때는 숨김) -->
+    <p id="saveState" class="status-box save-state hidden" role="status" aria-live="polite"></p>
+
     <!-- ⓪ 홈 -->
     <section id="tab-home" class="tab-panel active" aria-labelledby="nav-home">
       <section id="moveHint" class="card move-hint hidden" aria-label="다른 브라우저의 기록 옮기기">
@@ -46,6 +49,8 @@
         <p class="hint small">기록은 브라우저마다 따로 저장되고 <b>자동으로 옮겨지거나 공유되지 않아요.</b> 그 브라우저에서 <b>저장함 → 백업 파일 받기</b>를 한 뒤, 여기서 <b>저장함 → 백업 불러오기</b>로 옮기세요.</p>
         <button id="moveHintOpen" type="button" class="btn sm">옮기는 방법 보기</button>
       </section>
+      <!-- 2.1.3: 가장 최근에 하던 작업을 맨 위에서 바로 이어하기 (전체 목록은 아래 ‘이어하기’) -->
+      <button id="resumeTop" type="button" class="resume-top hidden" aria-label="하던 작업 이어하기"></button>
       <div class="sec-title">
         <h2>🎬 콘텐츠 제작 채널</h2>
       </div>
@@ -145,6 +150,7 @@
           <button id="chUnarchive" type="button" class="btn sm">복원</button>
         </div>
         <p id="chWarn" class="verify-warn hidden"></p>
+        <button id="chResumeTop" type="button" class="resume-top hidden" aria-label="이 채널에서 하던 작업 이어하기"></button>
         <button id="recoOpen" type="button" class="btn primary block reco-open">💡 새로운 주제 10개 추천</button>
       </section>
       <section id="recoCard" class="card reco-card hidden" aria-labelledby="recoTitle">
@@ -162,7 +168,7 @@
         </details>
         <div class="reco-ai-list">
           <div class="reco-ai-box" data-reco-ai="chatgpt">
-            <p class="field-label reco-ai-name">ChatGPT 추천 <span class="counter" data-reco-cnt></span></p>
+            <p class="field-label reco-ai-name"><button type="button" class="ai-name-btn" data-reco-name="chatgpt" aria-label="ChatGPT 열기 (질문 복사)">ChatGPT 추천 ↗</button> <span class="counter" data-reco-cnt></span></p>
             <button type="button" class="btn ai-chatgpt block" data-reco-open="chatgpt">📋 질문 복사하고 ChatGPT 열기</button>
             <label for="recoAns-chatgpt" class="sr-only">ChatGPT 추천 답변</label>
             <textarea id="recoAns-chatgpt" class="cp-small reco-ans" rows="4" placeholder="ChatGPT 답변을 여기에 붙여넣으세요."></textarea>
@@ -172,7 +178,7 @@
             </div>
           </div>
           <div class="reco-ai-box" data-reco-ai="claude">
-            <p class="field-label reco-ai-name">Claude 추천 <span class="counter" data-reco-cnt></span></p>
+            <p class="field-label reco-ai-name"><button type="button" class="ai-name-btn" data-reco-name="claude" aria-label="Claude 열기 (질문 복사)">Claude 추천 ↗</button> <span class="counter" data-reco-cnt></span></p>
             <button type="button" class="btn ai-claude block" data-reco-open="claude">📋 질문 복사하고 Claude 열기</button>
             <label for="recoAns-claude" class="sr-only">Claude 추천 답변</label>
             <textarea id="recoAns-claude" class="cp-small reco-ans" rows="4" placeholder="Claude 답변을 여기에 붙여넣으세요."></textarea>
@@ -182,7 +188,7 @@
             </div>
           </div>
           <div class="reco-ai-box" data-reco-ai="gemini">
-            <p class="field-label reco-ai-name">Gemini 추천 <span class="counter" data-reco-cnt></span></p>
+            <p class="field-label reco-ai-name"><button type="button" class="ai-name-btn" data-reco-name="gemini" aria-label="Gemini 열기 (질문 복사)">Gemini 추천 ↗</button> <span class="counter" data-reco-cnt></span></p>
             <button type="button" class="btn ai-gemini block" data-reco-open="gemini">📋 질문 복사하고 Gemini 열기</button>
             <label for="recoAns-gemini" class="sr-only">Gemini 추천 답변</label>
             <textarea id="recoAns-gemini" class="cp-small reco-ans" rows="4" placeholder="Gemini 답변을 여기에 붙여넣으세요."></textarea>
@@ -221,6 +227,11 @@
           <button id="recoStart" type="button" class="btn primary block" disabled>▶ 고른 주제로 제작 시작</button>
           <p id="recoStatus" class="status-box hidden" role="status"></p>
         </div>
+        <details id="recoHist" class="flow-opt reco-hist hidden">
+          <summary>🕘 이전 추천 기록 <span id="recoHistCount" class="counter"></span></summary>
+          <p class="hint small">주제를 골라 제작을 시작하면, 그때까지의 추천 질문·답변은 여기에 보관돼요. 다시 불러와서 남은 주제를 고를 수 있어요.</p>
+          <ul id="recoHistList" class="recent-list"></ul>
+        </details>
       </section>
       <section id="chResume" class="card resume-list hidden" aria-label="이 채널의 제작 중인 작업 이어하기">
         <h2 id="chResumeTitle">✍️ 제작 중인 작업 이어하기</h2>
@@ -349,9 +360,34 @@
         <h2 id="chEditTitle">채널 설정</h2>
         <button id="chEditSave" type="button" class="btn sm primary">저장</button>
       </div>
-      <p class="hint small edit-hint">채널 이름만 꼭 입력하고, 나머지는 필요한 항목만 채우세요. 채운 내용은 작업 4가지 기본 질문에 바로 들어가요.</p>
+      <p class="hint small edit-hint">꼭 쓸 것은 <b>채널 이름</b> 하나뿐이에요. 나머지는 비워 두거나, 아래 <b>AI 답변으로 한 번에 채우기</b>를 쓰세요. 채운 내용은 작업 4가지 기본 질문에 바로 들어가요.</p>
       <p id="chEditNotice" class="status-box hidden" role="status" aria-live="polite"></p>
       <div id="chEditForm"></div>
+      <section id="chAiFill" class="card ai-fill" aria-labelledby="chAiTitle">
+        <h2 id="chAiTitle">🤖 AI 답변으로 한 번에 채우기 <span class="hint small">(선택)</span></h2>
+        <ol class="ai-fill-steps hint small">
+          <li>질문을 복사하고 AI를 열어요.</li>
+          <li>AI 답변 전체를 복사해 아래 칸에 붙여넣어요.</li>
+          <li>미리보기에서 바뀌는 항목을 확인하고 채워요.</li>
+          <li><b>💾 저장</b>을 눌러야 저장돼요.</li>
+        </ol>
+        <label for="chAiIdea" class="field-label">채널 소개 한 줄 (선택)</label>
+        <input id="chAiIdea" class="text-input" type="text" maxlength="200" autocomplete="off" placeholder="예) 50~70대를 위한 쉬운 건강 상식 쇼츠">
+        <div class="row wrap ai-fill-open">
+          <button type="button" class="btn sm ai-chatgpt" data-chai-open="chatgpt">📋 질문 복사 → ChatGPT ↗</button>
+          <button type="button" class="btn sm ai-claude" data-chai-open="claude">📋 질문 복사 → Claude ↗</button>
+          <button type="button" class="btn sm ai-gemini" data-chai-open="gemini">📋 질문 복사 → Gemini ↗</button>
+        </div>
+        <button id="chAiCopyQ" type="button" class="link-btn">질문만 복사</button>
+        <label for="chAiAns" class="field-label">AI 답변 붙여넣기</label>
+        <textarea id="chAiAns" class="text-area" rows="5" maxlength="60000" placeholder="AI 답변 전체를 붙여넣으세요. 앱이 정해진 항목만 읽어요."></textarea>
+        <div class="row wrap">
+          <button id="chAiPaste" type="button" class="btn">📥 답변 붙여넣기</button>
+          <button id="chAiRead" type="button" class="btn primary">👀 미리보기</button>
+        </div>
+        <p id="chAiStatus" class="status-box hidden" role="status" aria-live="polite"></p>
+        <div id="chAiPreview" class="ai-fill-preview hidden"></div>
+      </section>
 
       <section class="card">
         <h2>👀 질문 미리보기</h2>

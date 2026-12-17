@@ -267,14 +267,14 @@ async function openTools(p, sel) { // 2.1.1: 접어 둔 칸(채널 작업 메뉴
     await fc.close();
   }
 
-  // ---- 오프라인 (서비스 워커 v14) ----
+  // ---- 오프라인 (서비스 워커 v15) ----
   {
     const c = await newCtx(b);
     const pg = await open(c);
     await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForTimeout(400);
     const keys = await pg.evaluate(async () => (await caches.keys()));
-    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v14')).keys()).map(r => new URL(r.url).pathname));
-    rec('캐시 v14 + channels.js 포함', keys.includes('ai-triple-studio-v14') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
+    const files = await pg.evaluate(async () => (await (await caches.open('ai-triple-studio-v15')).keys()).map(r => new URL(r.url).pathname));
+    rec('캐시 v15 + channels.js 포함', keys.includes('ai-triple-studio-v15') && files.some(f => f.endsWith('js/channels.js')), keys.join(','));
     await c.setOffline(true);
     await pg.goto(BASE + '#channel/salary-lab'); await pg.waitForTimeout(300);
     rec('오프라인에서 채널 화면 열기', (await activeTab(pg)) === 'tab-channel');
